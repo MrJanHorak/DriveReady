@@ -29,7 +29,8 @@ test("stopping while paused ends at the pause", () => {
 
 test("draft uses the local start date and whole minutes between 1 and 1,440", () => {
   const timer = startTimer("s", t0);
-  assert.deepEqual(timerDraft(timer, t0 + 47 * MIN + 29000), { date: "2026-11-12", minutes: 47, startedAt: t0, endedAt: t0 + 47 * MIN + 29000, capped: false });
+  assert.deepEqual(timerDraft(timer, t0 + 47 * MIN + 29000), { date: "2026-11-12", minutes: 47, startedAt: t0, endedAt: t0 + 47 * MIN + 29000, capped: false, hadPauses: false });
+  assert.equal(timerDraft(resumeTimer(pauseTimer(timer, t0 + MIN), t0 + 2 * MIN), t0 + 3 * MIN).hadPauses, true);
   assert.equal(timerDraft(timer, t0 + 47 * MIN + 31000).minutes, 48);
   assert.equal(timerDraft(timer, t0 + 10000).minutes, 1);
   const late = startTimer("s", new Date(2026, 10, 12, 23, 50).getTime());

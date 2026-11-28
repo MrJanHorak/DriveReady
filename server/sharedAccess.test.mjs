@@ -432,6 +432,27 @@ test("an interrupted space deletion blocks other changes and can be finished by 
   assert.equal((await db.doc(`spaces/${spaceId}`).get()).exists, false);
 });
 
+test("failed cleanup keeps the manager's deletion record and can be retried", async () => {
+  currentTime = Date.now();
+  const { manager, spaceId } = await deletionFixture("cleanup-retry");
+  let fail = true;
+  const wrapped = new Proxy(db, { get(target, key) {
+    if (key === "recursiveDelete") return async (...args) => { if (fail) { fail = false; throw new Error("simulated cleanup failure"); } return target.recursiveDelete(...args); };
+    const value = Reflect.get(target, key, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+  const failingService = createSharedAccessService({ db: wrapped, auth: adminAuth, now: () => currentTime });
+  await assert.rejects(failingService.deleteSpace({ idToken: manager.token, spaceId, confirmName: "Deletion learner" }), /simulated/);
+  const link = await db.doc(`users/${manager.uid}/spaceLinks/${spaceId}`).get();
+  assert.equal(link.data().deleting, true);
+  // Recursive deletion may already have removed the parent before failing.
+  await db.doc(`spaces/${spaceId}`).delete();
+  await assert.rejects(failingService.deleteAccount({ idToken: manager.token, confirmEmail: manager.email }), /Delete the learner spaces/);
+  assert.deepEqual(await failingService.deleteSpace({ idToken: manager.token, spaceId }), { deleted: true });
+  assert.equal((await link.ref.get()).exists, false);
+  assert.equal((await db.collection(`spaces/${spaceId}/members`).get()).size, 0);
+});
+
 test("people can delete their own account after confirming; managers delete their spaces first", async () => {
   const { manager, supervisor, learner, outsider, spaceId, drive } = await deletionFixture("account");
   currentTime = Date.now();
@@ -595,6 +616,13 @@ test("managers publish approved routes without anything that identifies the fami
   assert.deepEqual(await service.moderatePublicRoute({ idToken: mod.token, publicRouteId, action: "dismiss" }), { dismissed: true });
   assert.equal((await db.doc(`publicRoutes/${publicRouteId}`).get()).data().reportCount, 0);
   assert.equal((await db.collection(`publicRoutes/${publicRouteId}/reports`).get()).size, 0);
+  // Concurrent reports and dismissal must leave the queue count consistent.
+  await service.reportPublicRoute({ idToken: other.token, publicRouteId, reason: "unsafe" });
+  await Promise.all([
+    service.moderatePublicRoute({ idToken: mod.token, publicRouteId, action: "dismiss" }),
+    service.reportPublicRoute({ idToken: outsider.token, publicRouteId, reason: "private" }),
+  ]);
+  assert.equal((await db.doc(`publicRoutes/${publicRouteId}`).get()).data().reportCount, (await db.collection(`publicRoutes/${publicRouteId}/reports`).get()).size);
 
   // Moderator removal takes it down and clears the family's link to it.
   await assert.rejects(service.moderatePublicRoute({ idToken: manager.token, publicRouteId, action: "remove" }), /Not authorized/);
@@ -611,6 +639,16 @@ test("unpublishing, deleting the route or deleting the space removes the public 
   const publish = (id) => service.publishRoute({ idToken: manager.token, spaceId, routeId: id, name: "Shared loop", area: "Augusta", confirmPrivacy: "yes" });
   const first = (await publish(routeId)).publicRouteId;
   await assert.rejects(service.unpublishRoute({ idToken: supervisor.token, spaceId, routeId }), /Not authorized/);
+  let fail = true;
+  const wrapped = new Proxy(db, { get(target, key) {
+    if (key === "recursiveDelete") return async (...args) => { if (fail) { fail = false; throw new Error("simulated cleanup failure"); } return target.recursiveDelete(...args); };
+    const value = Reflect.get(target, key, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+  const failingService = createSharedAccessService({ db: wrapped, auth: adminAuth, now: () => currentTime });
+  await assert.rejects(failingService.unpublishRoute({ idToken: manager.token, spaceId, routeId }), /simulated/);
+  assert.equal((await db.doc(`spaces/${spaceId}/routes/${routeId}`).get()).data().publicRouteId, first);
+  await assert.rejects(publish(routeId), /Finish removing/);
   assert.deepEqual(await service.unpublishRoute({ idToken: manager.token, spaceId, routeId }), { unpublished: true });
   assert.equal((await db.doc(`publicRoutes/${first}`).get()).exists, false);
   assert.deepEqual(await service.unpublishRoute({ idToken: manager.token, spaceId, routeId }), { unpublished: false });

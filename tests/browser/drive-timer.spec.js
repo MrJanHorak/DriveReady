@@ -54,6 +54,9 @@ test("the drive timer survives a reload, excludes pauses, fills the drive form a
     await expect(page.getByLabel("Total minutes")).toHaveValue("32");
     await expect(page.getByLabel("Practice date")).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
     await expect(page.getByText("Filled in from the drive timer: 32 min", { exact: false })).toBeVisible();
+    await expect(page.getByText("This timer was paused", { exact: false })).toBeVisible();
+    await expect(page.getByLabel("Night minutes")).toHaveValue("");
+    await page.getByLabel("Night minutes").fill("0");
     // The stopped drive stays available until it is logged or discarded.
     const logsCard = page.getByRole("region", { name: "Practice log" }).getByLabel("Drive timer");
     await expect(logsCard).toContainText("Drive finished");

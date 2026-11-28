@@ -57,6 +57,11 @@ export async function readSharedSpaces(uid) {
   currentUser(uid);
   const links = await getDocsFromServer(collection(db, "users", uid, "spaceLinks"));
   const result = await Promise.all(links.docs.map(async (link) => {
+    // The manager's durable link also permits resuming an interrupted deletion
+    // after the membership or space document has already been removed.
+    if (link.data().deleting === true && typeof link.data().learnerName === "string") {
+      return { id: link.id, learnerName: link.data().learnerName, role: "manager", deleting: true };
+    }
     try {
       const [space, member] = await Promise.all([
         getDocFromServer(doc(db, "spaces", link.id)),

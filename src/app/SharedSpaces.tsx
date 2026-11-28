@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { readSharedMembers, readSharedSpaces, sharedAccessRequest, sharedAccessDemo } from "./sharedClient";
-import SharedPractice from "./SharedPractice";
-import SharedRoutes from "./SharedRoutes";
-import SharedDashboard from "./SharedDashboard";
-import CommunityRoutes from "./CommunityRoutes";
+const SharedPractice = lazy(() => import("./SharedPractice"));
+const SharedRoutes = lazy(() => import("./SharedRoutes"));
+const SharedDashboard = lazy(() => import("./SharedDashboard"));
+const CommunityRoutes = lazy(() => import("./CommunityRoutes"));
 import type { TimerDraft } from "./DriveTimer";
 import { Copy, Link2, Plus, RefreshCw, Share2 } from "lucide-react";
 import { Badge, Card, CardHeader, dangerButton, ghostButton, heading, mono, primaryButton } from "./design";
 import { inviteLink, parseInvite, savePendingInvite } from "./inviteLink";
 import { usePendingInvite } from "./usePendingInvite";
 
-type Space = { id: string; learnerName: string; role: string };
+type Space = { id: string; learnerName: string; role: string; deleting?: boolean };
 type Preview = { learnerName: string; role: string; expiresAt: number };
 type Member = { uid: string; role: string; email: string };
 type Invitation = { id: string; recipientEmail: string; role: string; expiresAt: number };
@@ -27,6 +27,8 @@ function RoleBadge({ role }: { role: string }) {
 
 export default function SharedSpaces({ uid, verified, disabled, onBusyChange, page, onNavigate }: { uid: string; verified: boolean; disabled: boolean; onBusyChange: (busy: boolean) => void; page: string; onNavigate: (page: string) => void }) {
   const [spaces, setSpaces] = useState<Space[]>([]);
+  const [visited, setVisited] = useState(() => new Set([page]));
+  useEffect(() => { setVisited((previous) => previous.has(page) ? previous : new Set([...previous, page])); }, [page]);
   const [selected, setSelected] = useState("");
   const [members, setMembers] = useState<Member[]>([]);
   const [membersError, setMembersError] = useState(false);
@@ -155,10 +157,12 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
     {status && <p role="status" className="mb-3 rounded-lg bg-[#E4EFF2] p-3 text-sm text-[#095969]">{status}</p>}
     {page !== "shared" && page !== "community" && <div className="mb-3 flex items-center justify-end gap-2 text-xs" hidden={onDashboard && spaces.length > 0}><button type="button" disabled={busy || disabled || !verified} className={button} onClick={() => { setStatus(""); void refresh(); void refreshMembers(); void refreshInvitations(); }}>Refresh spaces</button><span className="text-sm">{spaces.length} {spaces.length === 1 ? "space" : "spaces"}</span></div>}
     {spaces.length === 0 && page !== "shared" && page !== "community" && <p className="mt-3 text-sm">Add a learner in <button type="button" className="text-[#0C7A8D] underline" onClick={() => onNavigate("shared")}>People &amp; access</button> to get started.</p>}
+    <Suspense fallback={<p role="status">Loading…</p>}>
     {onDashboard && <SharedDashboard uid={uid} spaces={spaces} blocked={blocked} onNavigate={onNavigate} preferredSpace={dashboardSpace} onSelect={setDashboardSpace} onLogDrive={(spaceId, draft) => { setLogRequest({ spaceId, nonce: crypto.randomUUID(), draft }); onNavigate("logs"); }} />}
-    <div hidden={page !== "logs"}><SharedPractice uid={uid} spaces={spaces} blocked={blocked} run={run} createdRoute={createdRoute} logRequest={logRequest} visible={page === "logs"} routesVersion={routesVersion} onCreateRoute={(spaceId) => { onNavigate("routes"); setRouteRequest({ spaceId, nonce: crypto.randomUUID() }); }} /></div>
-    <div hidden={page !== "routes"}><SharedRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} createRequest={routeRequest} activePage={page === "routes"} onDeleted={() => setRoutesVersion((value) => value + 1)} onCreated={(spaceId, routeId) => { setRoutesVersion((value) => value + 1); if (routeRequest?.spaceId === spaceId) { setCreatedRoute({ spaceId, routeId, nonce: crypto.randomUUID() }); setRouteRequest(null); onNavigate("logs"); } }} /></div>
-    <div hidden={page !== "community"}><CommunityRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} active={page === "community"} onSaved={() => setRoutesVersion((value) => value + 1)} /></div>
+    {(page === "logs" || visited.has("logs")) && <div hidden={page !== "logs"}><SharedPractice uid={uid} spaces={spaces} blocked={blocked} run={run} createdRoute={createdRoute} logRequest={logRequest} visible={page === "logs"} routesVersion={routesVersion} onCreateRoute={(spaceId) => { onNavigate("routes"); setRouteRequest({ spaceId, nonce: crypto.randomUUID() }); }} /></div>}
+    {(page === "routes" || visited.has("routes")) && <div hidden={page !== "routes"}><SharedRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} createRequest={routeRequest} activePage={page === "routes"} onDeleted={() => setRoutesVersion((value) => value + 1)} onCreated={(spaceId, routeId) => { setRoutesVersion((value) => value + 1); if (routeRequest?.spaceId === spaceId) { setCreatedRoute({ spaceId, routeId, nonce: crypto.randomUUID() }); setRouteRequest(null); onNavigate("logs"); } }} /></div>}
+    {(page === "community" || visited.has("community")) && <div hidden={page !== "community"}><CommunityRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} active={page === "community"} onSaved={() => setRoutesVersion((value) => value + 1)} /></div>}
+    </Suspense>
     {page === "shared" && <div className="space-y-5">
     {invite && <div className="rounded-2xl border border-[#0C7A8D]/30 bg-[#E4EFF2] p-5 text-sm text-[#095969]" role="region" aria-label="Invitation">
       {!verified ? <><p><strong>You’ve been invited to a learner’s space.</strong> Verify your email under Account first, then come back here to review the invitation.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={ghostButton} onClick={() => onNavigate("account")}>Go to Account</button><button type="button" className={ghostButton} onClick={() => savePendingInvite(null)}>Dismiss</button></div></>
@@ -245,6 +249,7 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
     {current && <Card className="border-red-200" aria-label="Delete learner space">
       <div className="px-5 py-4 text-sm">
         <h3 className="text-sm font-bold text-red-800" style={heading}>Delete {current.learnerName}’s space</h3>
+        {current.deleting && <p role="status" className="mt-1 text-amber-900">Deletion was interrupted. Confirm again to finish removing this space.</p>}
         <p className="mt-1 text-muted-foreground">Permanently deletes all of {current.learnerName}’s drives, routes, notes and invitations, and removes everyone’s access. This can’t be undone. Print or save the practice log first if you want to keep a record.</p>
         <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (confirmDelete.trim() !== current.learnerName) return; const name = current.learnerName; void run(async () => { await sharedAccessRequest(uid, "deleteSpace", { spaceId: current.id, confirmName: confirmDelete.trim() }); setConfirmDelete(""); await refresh(); if (alive.current) setStatus(`${name}’s space was deleted.`); }); }}>
           <label className="min-w-0 basis-full text-sm sm:basis-auto">Type <strong>{current.learnerName}</strong> to confirm<input className={`${field} mt-1 sm:w-64`} value={confirmDelete} autoComplete="off" disabled={blocked} onChange={(event) => setConfirmDelete(event.target.value)} /></label>

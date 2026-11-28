@@ -344,15 +344,28 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
     const caller = await identity(idToken);
     const { space, member } = refs(spaceId, caller.uid);
     const route = space.collection("routes").doc(checkId(routeId));
-    return db.runTransaction(async (tx) => {
+    const result = await db.runTransaction(async (tx) => {
       const [spaceSnap, actorSnap, routeSnap] = await tx.getAll(space, member, route);
       const actor = actorSnap.data();
       if (!spaceSnap.exists || spaceSnap.data().status !== "active" || !actorSnap.exists || actor.active !== true || !["manager", "supervisor", "learner"].includes(actor.role)) throw unauthorized();
       if (!routeSnap.exists) return { deleted: false };
       if (!((actor.role === "manager" && caller.uid === spaceSnap.data().managerUid) || routeSnap.data().createdByUid === caller.uid)) throw unauthorized();
-      tx.delete(route);
-      return { deleted: true, publicRouteId: routeSnap.data().publicRouteId };
-    }).then(async ({ publicRouteId, ...result }) => { if (publicRouteId) await removePublic(publicRouteId); return result; });
+      const publicRouteId = routeSnap.data().publicRouteId;
+      if (publicRouteId) tx.update(route, { unpublishing: true });
+      else tx.delete(route);
+      return { deleted: true, publicRouteId };
+    });
+    if (result.publicRouteId) {
+      await removePublic(result.publicRouteId);
+      await db.runTransaction(async (tx) => {
+        const [spaceSnap, actorSnap, routeSnap] = await tx.getAll(space, member, route);
+        if (!routeSnap.exists) return;
+        const actor = actorSnap.data();
+        if (!spaceSnap.exists || spaceSnap.data().status !== "active" || !actorSnap.exists || actor.active !== true || !((actor.role === "manager" && caller.uid === spaceSnap.data().managerUid) || routeSnap.data().createdByUid === caller.uid)) throw unauthorized();
+        if (routeSnap.data().publicRouteId === result.publicRouteId && routeSnap.data().unpublishing) tx.delete(route);
+      });
+    }
+    return { deleted: result.deleted };
   }
 
   // A supervisor or learner may leave a space. Like removal by the manager, this
@@ -381,24 +394,26 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
     const { space, member } = refs(spaceId, caller.uid);
     const ownLink = db.collection("users").doc(caller.uid).collection("spaceLinks").doc(space.id);
     const state = await db.runTransaction(async (tx) => {
-      const [spaceSnap, managerSnap] = await tx.getAll(space, member);
-      if (!spaceSnap.exists) return "gone";
+      const [spaceSnap, managerSnap, linkSnap] = await tx.getAll(space, member, ownLink);
+      if (!spaceSnap.exists) return linkSnap.exists && linkSnap.data().deleting === true ? "resume" : "gone";
       const data = spaceSnap.data();
       if (data.managerUid !== caller.uid) throw unauthorized();
       if (data.status === "deleting") return "resume";
       if (!isManager(spaceSnap, managerSnap)) throw unauthorized();
       if (typeof confirmName !== "string" || confirmName.trim() !== data.learnerName) throw rejected("Type the learner's name exactly to confirm.");
       tx.update(space, { status: "deleting", deletingAt: FieldValue.serverTimestamp() });
+      tx.set(ownLink, { spaceId: space.id, deleting: true, learnerName: data.learnerName });
       return "started";
     });
     if (state === "gone") { await ownLink.delete(); return { deleted: false }; }
     const members = await space.collection("members").get();
     const writer = db.bulkWriter();
-    for (const doc of members.docs) writer.delete(db.collection("users").doc(doc.id).collection("spaceLinks").doc(space.id));
+    for (const doc of members.docs) if (doc.id !== caller.uid) writer.delete(db.collection("users").doc(doc.id).collection("spaceLinks").doc(space.id));
     await writer.close();
     const published = await db.collection("publicRouteSources").where("spaceId", "==", space.id).get();
     for (const source of published.docs) await removePublic(source.id);
     await db.recursiveDelete(space);
+    await ownLink.delete();
     return { deleted: true };
   }
   // Deletes the caller's own sign-in account. It needs a sign-in within the last
@@ -415,6 +430,7 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
     const managedSpace = async () => {
       const links = await user.collection("spaceLinks").get();
       for (const link of links.docs) {
+        if (link.data().deleting === true) return true;
         const space = await db.collection("spaces").doc(link.id).get();
         if (space.exists && space.data().managerUid === caller.uid) return true;
       }
@@ -478,7 +494,7 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
   }
   // ---- Public route library -------------------------------------------------
   // A published route is copied to publicRoutes/{id} with no learner name, space,
-  // member or start/destination text, and with ~300 m cut from both ends of the line.
+  // member or start/destination text. The complete line is included.
   // publicRouteSources/{id} (server-only) remembers where it came from.
   async function removePublic(publicRouteId) {
     await db.recursiveDelete(db.collection("publicRoutes").doc(publicRouteId));
@@ -500,6 +516,7 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       const [spaceSnap, managerSnap, routeSnap] = await tx.getAll(space, member, route);
       if (!isManager(spaceSnap, managerSnap) || spaceSnap.data().managerUid !== caller.uid || !routeSnap.exists) throw unauthorized();
       const data = routeSnap.data();
+      if (data.unpublishing) throw rejected("Finish removing this public route before sharing it again.");
       if (data.publicRouteId) {
         const existing = await tx.get(db.collection("publicRoutes").doc(data.publicRouteId));
         if (existing.exists) return { publicRouteId: data.publicRouteId, created: false };
@@ -524,10 +541,16 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       const [spaceSnap, managerSnap, routeSnap] = await tx.getAll(space, member, route);
       if (!isManager(spaceSnap, managerSnap) || spaceSnap.data().managerUid !== caller.uid || !routeSnap.exists) throw unauthorized();
       const id = routeSnap.data().publicRouteId;
-      if (id) tx.update(route, { publicRouteId: FieldValue.delete() });
+      if (id) tx.update(route, { unpublishing: true });
       return id;
     });
-    if (publicRouteId) await removePublic(publicRouteId);
+    if (publicRouteId) {
+      await removePublic(publicRouteId);
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(route);
+        if (snap.exists && snap.data().publicRouteId === publicRouteId) tx.update(route, { publicRouteId: FieldValue.delete(), unpublishing: FieldValue.delete() });
+      });
+    }
     return { unpublished: !!publicRouteId };
   }
 
@@ -600,19 +623,46 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
     const publicRef = db.collection("publicRoutes").doc(checkId(publicRouteId));
     if (action === "removeTip" || action === "keepTip") {
       const tip = publicRef.collection("tips").doc(checkId(targetTip));
-      const tipSnap = await tip.get();
-      const count = tipSnap.exists ? tipSnap.data().reportCount ?? 0 : 0;
-      if (action === "removeTip") await db.recursiveDelete(tip);
-      else if (tipSnap.exists) { const reports = await tip.collection("reports").get(); const writer = db.bulkWriter(); for (const report of reports.docs) writer.delete(report.ref); await writer.close(); await tip.update({ reportCount: 0 }); }
-      await db.runTransaction(async (tx) => { const snap = await tx.get(publicRef); if (snap.exists) tx.update(publicRef, { tipReportCount: Math.max(0, (snap.data().tipReportCount ?? 0) - count) }); });
+      if (action === "removeTip") {
+        await db.runTransaction(async (tx) => {
+          const [route, current] = await tx.getAll(publicRef, tip);
+          if (!current.exists) return;
+          tx.delete(tip);
+          if (route.exists) tx.update(publicRef, { tipReportCount: Math.max(0, (route.data().tipReportCount ?? 0) - (current.data().reportCount ?? 0)) });
+        });
+        await db.recursiveDelete(tip);
+      } else {
+        const reports = await tip.collection("reports").get();
+        for (let i = 0; i < reports.docs.length; i += 400) {
+          const batch = reports.docs.slice(i, i + 400);
+          await db.runTransaction(async (tx) => {
+            const [route, currentTip, ...current] = await tx.getAll(publicRef, tip, ...batch.map((item) => item.ref));
+            if (!route.exists || !currentTip.exists) return;
+            let removed = 0;
+            current.forEach((report, index) => { if (report.exists && report.updateTime.isEqual(batch[index].updateTime)) { tx.delete(report.ref); removed++; } });
+            if (removed) {
+              tx.update(tip, { reportCount: Math.max(0, (currentTip.data().reportCount ?? 0) - removed) });
+              tx.update(publicRef, { tipReportCount: Math.max(0, (route.data().tipReportCount ?? 0) - removed) });
+            }
+          });
+        }
+      }
       return { [action === "removeTip" ? "removed" : "kept"]: true };
     }
     if (action === "dismiss") {
+      // Each batch and its count update are atomic with respect to new reports.
+      // Only reports in the original snapshot are dismissed; later reports remain visible.
       const reports = await publicRef.collection("reports").get();
-      const writer = db.bulkWriter();
-      for (const report of reports.docs) writer.delete(report.ref);
-      await writer.close();
-      if ((await publicRef.get()).exists) await publicRef.update({ reportCount: 0 });
+      for (let i = 0; i < reports.docs.length; i += 400) {
+        const refs = reports.docs.slice(i, i + 400).map((item) => item.ref);
+        await db.runTransaction(async (tx) => {
+          const [route, ...current] = await tx.getAll(publicRef, ...refs);
+          if (!route.exists) return;
+          let removed = 0;
+          current.forEach((report, index) => { if (report.exists && report.updateTime.isEqual(reports.docs[i + index].updateTime)) { tx.delete(report.ref); removed++; } });
+          if (removed) tx.update(publicRef, { reportCount: Math.max(0, (route.data().reportCount ?? 0) - removed) });
+        });
+      }
       return { dismissed: true };
     }
     const source = await db.collection("publicRouteSources").doc(publicRef.id).get();

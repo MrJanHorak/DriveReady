@@ -36,6 +36,7 @@ export default function SharedPractice({ uid, spaces, blocked, run, createdRoute
   const [nightMinutes, setNightMinutes] = useState("0");
   // Optional local start time ("HH:MM"); with the date, minutes and place it gives a night-minutes suggestion.
   const [startTime, setStartTime] = useState("");
+  const [pausedTimer, setPausedTimer] = useState(false);
   const [nightTouched, setNightTouched] = useState(false);
   const [notes, setNotes] = useState("");
   const [reflectingId, setReflectingId] = useState("");
@@ -157,6 +158,7 @@ export default function SharedPractice({ uid, spaces, blocked, run, createdRoute
   }, [createdRoute, uid, selected, editing]);
   // "Log a drive" (or a timed drive) opens the form here for the chosen learner.
   function openLogForm(request: { spaceId: string; draft?: TimerDraft }) {
+    setPausedTimer(!!request.draft?.hadPauses);
     if (pendingRef.current || editing) return;
     const dirty = !!(date || minutes || notes || routeId || skills.length || conditions.length);
     const switching = request.spaceId !== selected && spaces.some((item) => item.id === request.spaceId);
@@ -168,7 +170,7 @@ export default function SharedPractice({ uid, spaces, blocked, run, createdRoute
     if (request.draft) {
       if (!switching && dirty && !window.confirm("Fill the practice form with the timed drive? Your unsaved date and minutes will be replaced.")) { setFormOpen(true); return; }
       const started = new Date(request.draft.startedAt);
-      setDate(request.draft.date); setMinutes(String(request.draft.minutes)); setNightMinutes("0"); setNightTouched(false);
+      setDate(request.draft.date); setMinutes(String(request.draft.minutes)); setNightMinutes(request.draft.hadPauses ? "" : "0"); setNightTouched(false);
       setStartTime(`${String(started.getHours()).padStart(2, "0")}:${String(started.getMinutes()).padStart(2, "0")}`);
       timerSource.current = request.draft.startedAt;
       setMessage(`Filled in from the drive timer: ${request.draft.minutes} min${request.draft.capped ? " (the most a single drive can record)" : ""}. Check the night minutes, choose the route and skills, then save.`);
@@ -246,6 +248,7 @@ export default function SharedPractice({ uid, spaces, blocked, run, createdRoute
     return point && Number.isFinite(point.lat) && Number.isFinite(point.lng) ? { lat: point.lat, lng: point.lng, label: "the route’s start" } : PILOT_AREA;
   })();
   const nightSuggestion = (() => {
+    if (pausedTimer) return null;
     const total = Number(minutes);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(startTime) || !Number.isInteger(total) || total < 1 || total > 1440) return null;
     const start = new Date(`${date}T${startTime}`).getTime();
@@ -261,7 +264,7 @@ export default function SharedPractice({ uid, spaces, blocked, run, createdRoute
   function startEdit(drive: Drive) {
     if (blocked || pending || !canRecord) return;
     if ((date || minutes || notes || routeId || skills.length || conditions.length) && !window.confirm("Replace the current unsaved practice form?")) return;
-    setEditing(drive); setFormOpen(true); setStartTime(""); setNightTouched(true); setDate(drive.date); setMinutes(String(drive.minutes)); setNightMinutes(String(drive.nightMinutes)); setNotes(drive.notes); setSkills(drive.practicedSkills ?? []); setConditions(drive.practicedConditions ?? []); setMessage("");
+    setEditing(drive); setFormOpen(true); setStartTime(""); setPausedTimer(false); setNightTouched(true); setDate(drive.date); setMinutes(String(drive.minutes)); setNightMinutes(String(drive.nightMinutes)); setNotes(drive.notes); setSkills(drive.practicedSkills ?? []); setConditions(drive.practicedConditions ?? []); setMessage("");
   }
   function removeDrive(drive: Drive) {
     if (blocked || pendingRef.current || !window.confirm(`Delete the drive from ${formatDate(drive.date)} (${formatDuration(drive.minutes)})? It will be removed for everyone in this learner’s space and can’t be undone.`)) return;
@@ -299,6 +302,7 @@ export default function SharedPractice({ uid, spaces, blocked, run, createdRoute
       {!editing && chosenRoute && <div className="sm:col-span-2"><SharedRouteCard route={chosenRoute} /></div>}
       <label className="text-sm font-medium">Practice date<input ref={dateInput} className={`${field} mt-1`} type="date" required value={date} disabled={blocked || !!pending} onChange={(event) => setDate(event.target.value)} /></label>
       <label className="text-sm font-medium">Start time <span className="font-normal text-muted-foreground">(optional)</span><input className={`${field} mt-1`} type="time" value={startTime} disabled={blocked || !!pending} onChange={(event) => setStartTime(event.target.value)} /></label>
+      {pausedTimer && <p className="text-sm text-amber-900" role="status">This timer was paused, so night minutes cannot be estimated reliably. Enter the night minutes yourself.</p>}
       <label className="text-sm font-medium">Total minutes<input className={`${field} mt-1`} type="number" min="1" max="1440" step="1" required value={minutes} disabled={blocked || !!pending} onChange={(event) => setMinutes(event.target.value)} /></label>
       <div>
         <label className="text-sm font-medium">Night minutes<input className={`${field} mt-1`} type="number" min="0" max={minutes || "0"} step="1" required value={nightMinutes} disabled={blocked || !!pending} aria-describedby="night-help" onChange={(event) => { setNightMinutes(event.target.value); setNightTouched(true); }} /></label>

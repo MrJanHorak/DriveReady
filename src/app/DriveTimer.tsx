@@ -5,7 +5,7 @@ import type { DriveTimer as Timer_ } from "./timerState";
 import { Card, ghostButton, heading, mono, primaryButton } from "./design";
 
 type Space = { id: string; learnerName: string; role: string };
-export type TimerDraft = { date: string; minutes: number; startedAt: number; endedAt: number; capped: boolean };
+export type TimerDraft = { date: string; minutes: number; startedAt: number; endedAt: number; capped: boolean; hadPauses: boolean };
 
 function useDriveTimer(uid: string) {
   const [timer, setTimer] = useState<Timer_ | null>(() => loadTimer(uid));

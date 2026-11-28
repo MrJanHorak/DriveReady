@@ -61,7 +61,7 @@ export function localDate(ms) {
 /** Values for the drive form: the local start date and whole minutes (1 to 1,440). @param {DriveTimer} timer */
 export function timerDraft(timer, now) {
   const minutes = Math.min(MAX_MINUTES, Math.max(1, Math.round(elapsedMs(timer, now) / 60000)));
-  return { date: localDate(timer.startedAt), minutes, startedAt: timer.startedAt, endedAt: timer.endedAt ?? now, capped: elapsedMs(timer, now) > MAX_MINUTES * 60000 };
+  return { date: localDate(timer.startedAt), minutes, startedAt: timer.startedAt, endedAt: timer.endedAt ?? now, capped: elapsedMs(timer, now) > MAX_MINUTES * 60000, hadPauses: timer.pausedMs > 0 };
 }
 
 export function formatElapsed(ms) {
