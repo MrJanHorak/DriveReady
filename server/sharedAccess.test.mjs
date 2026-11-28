@@ -731,10 +731,19 @@ test("community totals count saves, families and drives; only families who drove
   await service.moderatePublicRoute({ idToken: mod.token, publicRouteId, action: "keepTip", tipId });
   assert.equal((await stats()).tipReportCount, 0);
   await service.reportTip({ idToken: manager.token, publicRouteId, tipId, reason: "other" });
+  assert.deepEqual(await service.setRouteTip({ idToken: other.token, publicRouteId, text: "" }), { saved: false, removed: true });
+  assert.equal((await stats()).tipReportCount, 0, "removing your tip clears its pending report count");
+  assert.equal((await db.collection(`publicRoutes/${publicRouteId}/tips/${tipId}/reports`).get()).size, 0);
+  assert.equal((await service.myRouteReview({ idToken: other.token, publicRouteId })).tip, "");
+  await service.setRouteTip({ idToken: other.token, publicRouteId, text: "A new tip" });
+  assert.deepEqual(await service.reportTip({ idToken: manager.token, publicRouteId, tipId, reason: "other" }), { reported: true }, "a new tip can be reported by someone who reported its predecessor");
   assert.deepEqual(await service.moderatePublicRoute({ idToken: mod.token, publicRouteId, action: "removeTip", tipId }), { removed: true });
-  assert.equal((await db.collection(`publicRoutes/${publicRouteId}/tips`).get()).size, 0);
+  assert.equal((await db.doc(`publicRoutes/${publicRouteId}/tips/${tipId}`).get()).data().text, undefined);
   assert.equal((await stats()).tipReportCount, 0);
+  await service.setRouteTip({ idToken: other.token, publicRouteId, text: "Another tip" });
+  assert.deepEqual(await service.reportTip({ idToken: manager.token, publicRouteId, tipId, reason: "other" }), { reported: true });
   assert.deepEqual(await service.setRouteTip({ idToken: learner.token, publicRouteId, text: "" }), { saved: false, removed: false });
+  await service.moderatePublicRoute({ idToken: mod.token, publicRouteId, action: "remove" });
 });
 
 test("refusals that change nothing say why; permission failures stay generic", async () => {
@@ -742,4 +751,24 @@ test("refusals that change nothing say why; permission failures stay generic", a
   currentTime = Date.now();
   await assert.rejects(service.publishRoute({ idToken: manager.token, spaceId, routeId, name: "Loop", area: "Augusta", confirmPrivacy: "no" }), (error) => error.rejected === true && /doesn't start, end or pass/.test(error.message));
   await assert.rejects(service.publishRoute({ idToken: outsider.token, spaceId, routeId, name: "Loop", area: "Augusta", confirmPrivacy: "yes" }), (error) => error.rejected !== true && error.message === "Not authorized.");
+});
+
+test("moderation reports when its bounded queue or details omit pending work", async () => {
+  const mod = await account(`moderator-overflow-${randomUUID().slice(0, 8)}`);
+  const batch = db.batch();
+  const route = db.collection("publicRoutes").doc(`overflow-${randomUUID()}`);
+  batch.set(route, { name: "Overflow", area: "Augusta", reportCount: 21, tipReportCount: 21 });
+  for (let i = 0; i < 21; i++) {
+    batch.set(route.collection("reports").doc(`report-${i}`), { reason: "other", createdAt: new Date() });
+    batch.set(route.collection("tips").doc(`tip-${i}`), { text: "Tip", reportCount: 1 });
+  }
+  for (let i = 0; i < 50; i++) batch.set(db.collection("publicRoutes").doc(`overflow-${randomUUID()}`), { name: "Overflow", area: "Augusta", reportCount: 1, tipReportCount: 0 });
+  await batch.commit();
+  const result = await service.listReportedRoutes({ idToken: mod.token });
+  const details = result.routes.find((item) => item.id === route.id);
+  assert.equal(result.moreRoutes, true);
+  assert.equal(details.moreReports, true);
+  assert.equal(details.moreTips, true);
+  assert.equal(details.reports.length, 20);
+  assert.equal(details.tips.length, 20);
 });

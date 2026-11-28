@@ -607,15 +607,25 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
   async function listReportedRoutes({ idToken }) {
     await moderator(idToken);
     const [routeReports, tipReports] = await Promise.all([
-      db.collection("publicRoutes").where("reportCount", ">", 0).orderBy("reportCount", "desc").limit(50).get(),
-      db.collection("publicRoutes").where("tipReportCount", ">", 0).orderBy("tipReportCount", "desc").limit(50).get(),
+      db.collection("publicRoutes").where("reportCount", ">", 0).orderBy("reportCount", "desc").limit(51).get(),
+      db.collection("publicRoutes").where("tipReportCount", ">", 0).orderBy("tipReportCount", "desc").limit(51).get(),
     ]);
-    const docs = [...routeReports.docs, ...tipReports.docs.filter((item) => !routeReports.docs.some((other) => other.id === item.id))];
+    const firstRoutes = routeReports.docs.slice(0, 50), firstTips = tipReports.docs.slice(0, 50);
+    const docs = [...firstRoutes, ...firstTips.filter((item) => !firstRoutes.some((other) => other.id === item.id))];
     const routes = await Promise.all(docs.map(async (item) => {
-      const [reports, tips] = await Promise.all([item.ref.collection("reports").orderBy("createdAt", "desc").limit(20).get(), item.ref.collection("tips").where("reportCount", ">", 0).limit(20).get()]);
-      return { id: item.id, name: item.data().name, area: item.data().area, reportCount: item.data().reportCount ?? 0, reports: reports.docs.map((report) => ({ reason: report.data().reason, note: report.data().note ?? "", createdAt: report.data().createdAt?.toMillis?.() ?? 0 })), tips: tips.docs.map((tip) => ({ id: tip.id, text: tip.data().text, reportCount: tip.data().reportCount })) };
+      const [reports, tips] = await Promise.all([item.ref.collection("reports").orderBy("createdAt", "desc").limit(21).get(), item.ref.collection("tips").where("reportCount", ">", 0).limit(21).get()]);
+      return { id: item.id, name: item.data().name, area: item.data().area, reportCount: item.data().reportCount ?? 0, moreReports: reports.size > 20, moreTips: tips.size > 20, reports: reports.docs.slice(0, 20).map((report) => ({ reason: report.data().reason, note: report.data().note ?? "", createdAt: report.data().createdAt?.toMillis?.() ?? 0 })), tips: tips.docs.slice(0, 20).map((tip) => ({ id: tip.id, text: tip.data().text, reportCount: tip.data().reportCount })) };
     }));
-    return { routes };
+    return { routes, moreRoutes: routeReports.size > 50 || tipReports.size > 50 };
+  }
+  // Tip tombstones carry a monotonically increasing generation. Old report IDs
+  // cannot collide with reports made after the tip is posted again.
+  const tipGeneration = (tip) => Number.isSafeInteger(tip?.reportVersion) && tip.reportVersion >= 0 ? tip.reportVersion : 0;
+  async function removeOldTipReports(tip, beforeVersion) {
+    const reports = await tip.collection("reports").get();
+    const writer = db.bulkWriter();
+    for (const report of reports.docs) if (tipGeneration(report.data()) < beforeVersion) writer.delete(report.ref);
+    await writer.close();
   }
   async function moderatePublicRoute({ idToken, publicRouteId, action, tipId: targetTip = "" }) {
     await moderator(idToken);
@@ -624,13 +634,16 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
     if (action === "removeTip" || action === "keepTip") {
       const tip = publicRef.collection("tips").doc(checkId(targetTip));
       if (action === "removeTip") {
-        await db.runTransaction(async (tx) => {
+        const nextVersion = await db.runTransaction(async (tx) => {
           const [route, current] = await tx.getAll(publicRef, tip);
-          if (!current.exists) return;
-          tx.delete(tip);
+          if (!current.exists) return null;
+          if (!current.data().text) return tipGeneration(current.data()) || null;
+          const next = tipGeneration(current.data()) + 1;
+          tx.set(tip, { reportVersion: next });
           if (route.exists) tx.update(publicRef, { tipReportCount: Math.max(0, (route.data().tipReportCount ?? 0) - (current.data().reportCount ?? 0)) });
+          return next;
         });
-        await db.recursiveDelete(tip);
+        if (nextVersion !== null) await removeOldTipReports(tip, nextVersion);
       } else {
         const reports = await tip.collection("reports").get();
         for (let i = 0; i < reports.docs.length; i += 400) {
@@ -692,7 +705,8 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
     const publicRef = db.collection("publicRoutes").doc(checkId(publicRouteId));
     const [publicSnap, ratingSnap, tipSnap] = await db.getAll(publicRef, publicRef.collection("ratings").doc(caller.uid), publicRef.collection("tips").doc(tipId(caller.uid, publicRef.id)));
     if (!publicSnap.exists) throw unauthorized();
-    return { canReview: await practisedRoute(caller, publicRef), rating: ratingSnap.exists ? { stars: ratingSnap.data().stars, difficulty: ratingSnap.data().difficulty } : null, tip: tipSnap.exists ? tipSnap.data().text : "", tipId: tipSnap.exists ? tipSnap.id : "" };
+    const text = tipSnap.exists ? tipSnap.data().text ?? "" : "";
+    return { canReview: await practisedRoute(caller, publicRef), rating: ratingSnap.exists ? { stars: ratingSnap.data().stars, difficulty: ratingSnap.data().difficulty } : null, tip: text, tipId: text ? tipSnap.id : "" };
   }
   async function rateRoute({ idToken, publicRouteId, stars, difficulty }) {
     const caller = await identity(idToken);
@@ -715,25 +729,38 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
     const publicRef = db.collection("publicRoutes").doc(checkId(publicRouteId));
     if (!(await practisedRoute(caller, publicRef))) throw rejected("Log a drive on this route before leaving a tip.");
     const tip = publicRef.collection("tips").doc(tipId(caller.uid, publicRef.id)), clean = text.trim();
-    return db.runTransaction(async (tx) => {
+    const result = await db.runTransaction(async (tx) => {
       const [publicSnap, tipSnap] = await tx.getAll(publicRef, tip);
       if (!publicSnap.exists) throw unauthorized();
-      if (!clean) { if (tipSnap.exists) tx.delete(tip); return { saved: false, removed: tipSnap.exists }; }
-      // Editing a tip clears earlier reports about it, but the moderator still sees new ones.
-      tx.set(tip, { text: clean, createdAt: tipSnap.exists ? tipSnap.data().createdAt : FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), reportCount: tipSnap.exists ? tipSnap.data().reportCount ?? 0 : 0 });
+      const previous = tipSnap.exists ? tipSnap.data() : null;
+      if (!clean) {
+        if (!previous?.text) return { saved: false, removed: false, nextVersion: tipGeneration(previous) };
+        const nextVersion = tipGeneration(previous) + 1;
+        tx.set(tip, { reportVersion: nextVersion });
+        tx.update(publicRef, { tipReportCount: Math.max(0, (publicSnap.data().tipReportCount ?? 0) - (previous.reportCount ?? 0)) });
+        return { saved: false, removed: true, nextVersion };
+      }
+      // Edits retain existing reports for moderator review.
+      tx.set(tip, { text: clean, createdAt: previous?.createdAt ?? FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), reportCount: previous?.reportCount ?? 0, ...(previous?.reportVersion ? { reportVersion: previous.reportVersion } : {}) });
       return { saved: true, tipId: tip.id };
     });
+    if (result.nextVersion) await removeOldTipReports(tip, result.nextVersion);
+    if (!result.saved) return { saved: false, removed: result.removed };
+    return result;
   }
   async function reportTip({ idToken, publicRouteId, tipId: reportedTip, reason }) {
     const caller = await identity(idToken);
     if (!REPORT_REASONS.includes(reason)) throw rejected("Invalid report.");
     const publicRef = db.collection("publicRoutes").doc(checkId(publicRouteId));
-    const tip = publicRef.collection("tips").doc(checkId(reportedTip)), report = tip.collection("reports").doc(caller.uid);
+    const tip = publicRef.collection("tips").doc(checkId(reportedTip));
     return db.runTransaction(async (tx) => {
-      const [publicSnap, tipSnap, reportSnap] = await tx.getAll(publicRef, tip, report);
-      if (!publicSnap.exists || !tipSnap.exists) throw unauthorized();
+      const [publicSnap, tipSnap] = await tx.getAll(publicRef, tip);
+      if (!publicSnap.exists || !tipSnap.exists || !tipSnap.data().text) throw unauthorized();
+      const version = tipGeneration(tipSnap.data());
+      const report = tip.collection("reports").doc(version === 0 ? caller.uid : createHash("sha256").update(`${caller.uid}:${version}`).digest("hex"));
+      const reportSnap = await tx.get(report);
       if (reportSnap.exists) return { reported: false };
-      tx.create(report, { reason, createdAt: FieldValue.serverTimestamp() });
+      tx.create(report, { reason, createdAt: FieldValue.serverTimestamp(), ...(version ? { reportVersion: version } : {}) });
       tx.update(tip, { reportCount: FieldValue.increment(1) });
       tx.update(publicRef, { tipReportCount: FieldValue.increment(1) });
       return { reported: true };

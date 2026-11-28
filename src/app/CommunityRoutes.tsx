@@ -10,7 +10,7 @@ import { Card, CardHeader, RouteSketch, SkillTag, dangerButton, ghostButton, hea
 
 type Space = { id: string; learnerName: string; role: string };
 type PublicRoute = { id: string; name: string; description?: string; area: string; lengthKm?: number; line: string; practicedSkills?: string[]; practicedConditions?: string[]; saveCount?: number; practicedCount?: number; driveCount?: number; ratingCount?: number; starsTotal?: number; difficultyTotal?: number };
-type Reported = { id: string; name: string; area: string; reportCount: number; reports: { reason: string; note: string; createdAt: number }[]; tips?: { id: string; text: string; reportCount: number }[] };
+type Reported = { id: string; name: string; area: string; reportCount: number; moreReports?: boolean; moreTips?: boolean; reports: { reason: string; note: string; createdAt: number }[]; tips?: { id: string; text: string; reportCount: number }[] };
 type Tip = { id: string; text: string; updatedAt: number; reportCount: number };
 type MyReview = { canReview: boolean; rating: { stars: number; difficulty: number } | null; tip: string; tipId: string };
 const REASONS: [string, string][] = [["unsafe", "Unsafe for learners"], ["private", "Shows a private place"], ["inaccurate", "Wrong or outdated"], ["inappropriate", "Inappropriate name or description"], ["other", "Something else"]];
@@ -27,7 +27,7 @@ function DifficultyMeter({ value }: { value: number }) {
 }
 const SORTS: [string, string][] = [["newest", "Newest"], ["rating", "Highest rated"], ["easiest", "Easiest first"], ["hardest", "Hardest first"], ["driven", "Most driven"]];
 
-// The public route library: practice routes other families shared, with the ends trimmed.
+// The public route library: practice routes other families shared in full.
 export default function CommunityRoutes({ uid, spaces, blocked, run, active, onSaved }: { uid: string; spaces: Space[]; blocked: boolean; run: (action: () => Promise<void>) => Promise<void>; active: boolean; onSaved: () => void }) {
   const [routes, setRoutes] = useState<PublicRoute[]>([]);
   const [cursor, setCursor] = useState<DocumentSnapshot | null>(null);
@@ -42,6 +42,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
   const [moderator, setModerator] = useState(false);
   const [moderationState, setModerationState] = useState<"loading" | "ready" | "error">("loading");
   const [reported, setReported] = useState<Reported[]>([]);
+  const [moreReported, setMoreReported] = useState(false);
   const [sort, setSort] = useState("newest");
   const [level, setLevel] = useState(0);
   const [review, setReview] = useState<MyReview | null>(null);
@@ -74,7 +75,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
       if (!status.moderator) { setModerator(false); setReported([]); setModerationState("ready"); return; }
       setModerator(true);
       const result = await sharedAccessRequest(uid, "listReportedRoutes", {});
-      if (alive.current) { setReported(result.routes); setModerationState("ready"); }
+      if (alive.current) { setReported(result.routes); setMoreReported(!!result.moreRoutes); setModerationState("ready"); }
     } catch { if (alive.current) setModerationState("error"); }
   }, [uid]);
   // Load when the page is first opened, not at sign-in.
@@ -183,10 +184,13 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
     {!moderator && moderationState === "error" && <p role="status" className="rounded-xl bg-amber-50 p-3 text-amber-900">Could not check moderation access. <button type="button" className="underline" onClick={() => void refreshReports()}>Try again</button>.</p>}
     {moderator && <Card className="border-amber-200" aria-label="Reported routes">
       <CardHeader divided title="Reported routes" subtitle="Only moderators see this. Review each report, then remove the route or dismiss the reports." action={<button type="button" className={ghostButton} disabled={blocked} onClick={() => void refreshReports()}><RefreshCw size={13} aria-hidden="true" /> Refresh reports</button>} />
+      {moderationState === "ready" && moreReported && <p role="status" className="px-5 pt-3 text-amber-900">More reported routes are waiting. Resolve some shown here and refresh to see the rest.</p>}
       {moderationState === "loading" ? <p role="status" className="p-5">Checking reports…</p> : moderationState === "error" ? <p role="status" className="p-5 text-amber-900">Could not load reports. Refresh to try again.</p> : reported.length === 0 ? <p className="flex items-center gap-2 p-5 text-muted-foreground"><ShieldAlert size={15} className="text-[#0C7A8D]" aria-hidden="true" />No open reports.</p>
         : <ul className="divide-y divide-border">{reported.map((item) => <li key={item.id} className="flex flex-wrap items-start gap-3 px-5 py-4">
           <div className="min-w-0 flex-1"><p className="font-semibold" style={heading}>{item.name}</p><p className="text-xs text-muted-foreground">{item.area} · {plural(item.reportCount, "route report", "route reports")}{item.tips?.length ? ` · ${plural(item.tips.length, "reported tip", "reported tips")}` : ""}</p>
             <ul className="mt-2 space-y-1 text-xs">{item.reports.map((entry, index) => <li key={index}><span className="font-semibold">{REASONS.find(([key]) => key === entry.reason)?.[1] ?? entry.reason}</span>{entry.note && <> · “{entry.note}”</>}</li>)}</ul>
+            {item.moreReports && <p className="mt-2 text-xs text-amber-900">Only the latest 20 reports are shown. Dismissing clears all reports for this route.</p>}
+            {item.moreTips && <p className="mt-2 text-xs text-amber-900">More reported tips are waiting. Resolve some shown here and refresh to see the rest.</p>}
             {item.tips?.length ? <ul className="mt-2 space-y-2" aria-label="Reported tips">{item.tips.map((tip) => <li key={tip.id} className="rounded-lg bg-amber-50 p-2 text-xs"><p>“{tip.text}” <span className="text-muted-foreground">· {plural(tip.reportCount, "report", "reports")}</span></p><div className="mt-1.5 flex flex-wrap gap-2"><button type="button" className={dangerButton} disabled={blocked} onClick={() => moderate(item, "removeTip", tip.id)}>Remove tip</button><button type="button" className={ghostButton} disabled={blocked} onClick={() => moderate(item, "keepTip", tip.id)}>Keep tip</button></div></li>)}</ul> : null}</div>
           {item.reportCount > 0 && <div className="flex flex-wrap gap-2"><button type="button" className={dangerButton} disabled={blocked} onClick={() => moderate(item, "remove")}>Remove route</button><button type="button" className={ghostButton} disabled={blocked} onClick={() => moderate(item, "dismiss")}>Dismiss reports</button></div>}
         </li>)}</ul>}
@@ -204,6 +208,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
       <div className="flex flex-wrap items-end gap-3 border-t border-border px-5 py-3">
         <label className="text-xs font-medium text-muted-foreground">Community difficulty<select className={`${field} mt-1 w-44 py-1.5`} value={level} onChange={(event) => { setLevel(Number(event.target.value)); setSelectedId(""); }}><option value={0}>Any</option>{DIFFICULTY.map((item) => <option key={item.level} value={item.level}>{item.level} · {item.name}</option>)}</select></label>
         <label className="text-xs font-medium text-muted-foreground">Sort by<select className={`${field} mt-1 w-44 py-1.5`} value={sort} onChange={(event) => setSort(event.target.value)}>{SORTS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        {cursor && <p className="text-xs text-muted-foreground">Filters and sorting apply to loaded routes. Load more to include older routes.</p>}
       </div>
     </Card>
     {message && <p role="status" className="rounded-lg bg-[#E4EFF2] p-3 text-[#095969]">{message}</p>}
