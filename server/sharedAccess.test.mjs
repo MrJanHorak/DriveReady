@@ -729,7 +729,8 @@ test("community totals count saves, families and drives; only families who drove
   const mod = await account(`moderator-${randomUUID().slice(0, 8)}`);
   const listed = (await service.listReportedRoutes({ idToken: mod.token })).routes.find((route) => route.id === publicRouteId);
   assert.deepEqual(listed.tips.map((tip) => tip.text), ["Sunday mornings are quietest."]);
-  await service.moderatePublicRoute({ idToken: mod.token, publicRouteId, action: "keepTip", tipId });
+  await assert.rejects(service.moderatePublicRoute({ idToken: mod.token, publicRouteId, action: "keepTip", tipId, expectedTipRevision: String(listed.tipReportRevision + 1) }), /changed/);
+  await service.moderatePublicRoute({ idToken: mod.token, publicRouteId, action: "keepTip", tipId, expectedTipRevision: String(listed.tipReportRevision) });
   assert.equal((await stats()).tipReportCount, 0);
   await service.reportTip({ idToken: manager.token, publicRouteId, tipId, reason: "other" });
   assert.deepEqual(await service.setRouteTip({ idToken: other.token, publicRouteId, text: "" }), { saved: false, removed: true });
@@ -772,6 +773,16 @@ test("moderation reports when its bounded queue or details omit pending work", a
   assert.equal(details.moreTips, true);
   assert.equal(details.reports.length, 20);
   assert.equal(details.tips.length, 20);
+  const queuePage = await service.listReportedRoutes({ idToken: mod.token, routeCursor: result.routeCursor, tipCursor: result.tipCursor });
+  assert.ok(queuePage.routes.length > 0, "the remaining reported routes can be loaded");
+  assert.ok(queuePage.routes.some((item) => !result.routes.some((first) => first.id === item.id)), "the next page reaches routes outside the first page");
+  await assert.rejects(service.listReportedRoutes({ idToken: mod.token, routeCursor: "invalid" }), /Invalid moderation cursor/);
+  const tipsPage = await service.listReportedTipsPage({ idToken: mod.token, publicRouteId: route.id, offset: "20", expectedTipRevision: "0" });
+  assert.equal(tipsPage.tips.length, 1);
+  assert.equal(tipsPage.moreTips, false);
+  await assert.rejects(service.listReportedTipsPage({ idToken: "forged", publicRouteId: route.id, offset: "20", expectedTipRevision: "0" }), /Not authorized/);
+  await route.update({ tipReportRevision: 1 });
+  await assert.rejects(service.listReportedTipsPage({ idToken: mod.token, publicRouteId: route.id, offset: "20", expectedTipRevision: "0" }), /changed/);
   await assert.rejects(service.listRouteReportsPage({ idToken: "forged", publicRouteId: route.id, offset: "20", expectedReportCount: "21", expectedReportRevision: "0" }), /Not authorized/);
   const page = await service.listRouteReportsPage({ idToken: mod.token, publicRouteId: route.id, offset: "20", expectedReportCount: "21", expectedReportRevision: "0" });
   assert.equal(page.reports.length, 1);

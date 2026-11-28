@@ -604,19 +604,28 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
     const caller = await identity(idToken);
     return { moderator: !!isModerator(caller.email) };
   }
-  async function listReportedRoutes({ idToken }) {
+  async function listReportedRoutes({ idToken, routeCursor = "", tipCursor = "" }) {
     await moderator(idToken);
-    const [routeReports, tipReports] = await Promise.all([
-      db.collection("publicRoutes").where("reportCount", ">", 0).orderBy("reportCount", "desc").limit(51).get(),
-      db.collection("publicRoutes").where("tipReportCount", ">", 0).orderBy("tipReportCount", "desc").limit(51).get(),
-    ]);
+    async function page(field, cursor) {
+      if (cursor === "end") return { docs: [], size: 0 };
+      let query = db.collection("publicRoutes").where(field, ">", 0).orderBy(field, "desc").orderBy(FieldPath.documentId(), "desc");
+      if (cursor) {
+        let position;
+        try { position = JSON.parse(cursor); } catch { throw rejected("Invalid moderation cursor."); }
+        if (!Array.isArray(position) || position.length !== 2 || !Number.isSafeInteger(position[0]) || position[0] < 1 || typeof position[1] !== "string" || !idPattern.test(position[1])) throw rejected("Invalid moderation cursor.");
+        query = query.startAfter(position[0], position[1]);
+      }
+      return query.limit(51).get();
+    }
+    const [routeReports, tipReports] = await Promise.all([page("reportCount", routeCursor), page("tipReportCount", tipCursor)]);
     const firstRoutes = routeReports.docs.slice(0, 50), firstTips = tipReports.docs.slice(0, 50);
     const docs = [...firstRoutes, ...firstTips.filter((item) => !firstRoutes.some((other) => other.id === item.id))];
     const routes = await Promise.all(docs.map(async (item) => {
       const [reports, tips] = await Promise.all([item.ref.collection("reports").orderBy("createdAt", "desc").limit(21).get(), item.ref.collection("tips").where("reportCount", ">", 0).limit(21).get()]);
-      return { id: item.id, name: item.data().name, area: item.data().area, reportCount: item.data().reportCount ?? 0, reportRevision: item.data().reportRevision ?? 0, moreReports: reports.size > 20, moreTips: tips.size > 20, reports: reports.docs.slice(0, 20).map((report) => ({ reason: report.data().reason, note: report.data().note ?? "", createdAt: report.data().createdAt?.toMillis?.() ?? 0 })), tips: tips.docs.slice(0, 20).map((tip) => ({ id: tip.id, text: tip.data().text, reportCount: tip.data().reportCount })) };
+      return { id: item.id, name: item.data().name, area: item.data().area, reportCount: item.data().reportCount ?? 0, reportRevision: item.data().reportRevision ?? 0, tipReportRevision: item.data().tipReportRevision ?? 0, moreReports: reports.size > 20, moreTips: tips.size > 20, reports: reports.docs.slice(0, 20).map((report) => ({ reason: report.data().reason, note: report.data().note ?? "", createdAt: report.data().createdAt?.toMillis?.() ?? 0 })), tips: tips.docs.slice(0, 20).map((tip) => ({ id: tip.id, text: tip.data().text, reportCount: tip.data().reportCount })) };
     }));
-    return { routes, moreRoutes: routeReports.size > 50 || tipReports.size > 50 };
+    const nextCursor = (snapshot, docs, field) => snapshot.size > 50 ? JSON.stringify([docs.at(-1).data()[field], docs.at(-1).id]) : "end";
+    return { routes, routeCursor: nextCursor(routeReports, firstRoutes, "reportCount"), tipCursor: nextCursor(tipReports, firstTips, "tipReportCount"), moreRoutes: routeReports.size > 50 || tipReports.size > 50 };
   }
   async function listRouteReportsPage({ idToken, publicRouteId, offset, expectedReportCount, expectedReportRevision }) {
     await moderator(idToken);
@@ -633,6 +642,18 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       return { reports: reports.docs.slice(0, 20).map((report) => ({ reason: report.data().reason, note: report.data().note ?? "", createdAt: report.data().createdAt?.toMillis?.() ?? 0 })), moreReports: reports.size > 20 };
     });
   }
+  async function listReportedTipsPage({ idToken, publicRouteId, offset, expectedTipRevision }) {
+    await moderator(idToken);
+    if (!/^(0|[1-9]\d{0,5})$/.test(offset ?? "") || !/^(0|[1-9]\d{0,15})$/.test(expectedTipRevision ?? "")) throw rejected("Invalid tip page.");
+    const publicRef = db.collection("publicRoutes").doc(checkId(publicRouteId));
+    return db.runTransaction(async (tx) => {
+      const route = await tx.get(publicRef);
+      if (!route.exists) throw unauthorized();
+      if ((route.data().tipReportRevision ?? 0) !== Number(expectedTipRevision)) throw rejected("Reported tips changed. Refresh and review them again.");
+      const tips = await tx.get(publicRef.collection("tips").where("reportCount", ">", 0).offset(Number(offset)).limit(21));
+      return { tips: tips.docs.slice(0, 20).map((tip) => ({ id: tip.id, text: tip.data().text, reportCount: tip.data().reportCount })), moreTips: tips.size > 20 };
+    });
+  }
   // Tip tombstones carry a monotonically increasing generation. Old report IDs
   // cannot collide with reports made after the tip is posted again.
   const tipGeneration = (tip) => Number.isSafeInteger(tip?.reportVersion) && tip.reportVersion >= 0 ? tip.reportVersion : 0;
@@ -642,7 +663,7 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
     for (const report of reports.docs) if (tipGeneration(report.data()) < beforeVersion) writer.delete(report.ref);
     await writer.close();
   }
-  async function moderatePublicRoute({ idToken, publicRouteId, action, tipId: targetTip = "", expectedReportCount, expectedReportRevision }) {
+  async function moderatePublicRoute({ idToken, publicRouteId, action, tipId: targetTip = "", expectedReportCount, expectedReportRevision, expectedTipRevision }) {
     await moderator(idToken);
     if (!["remove", "dismiss", "removeTip", "keepTip"].includes(action)) throw rejected("Invalid moderation action.");
     const publicRef = db.collection("publicRoutes").doc(checkId(publicRouteId));
@@ -655,12 +676,15 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
           if (!current.data().text) return tipGeneration(current.data()) || null;
           const next = tipGeneration(current.data()) + 1;
           tx.set(tip, { reportVersion: next });
-          if (route.exists) tx.update(publicRef, { tipReportCount: Math.max(0, (route.data().tipReportCount ?? 0) - (current.data().reportCount ?? 0)) });
+          if (route.exists) tx.update(publicRef, { tipReportCount: Math.max(0, (route.data().tipReportCount ?? 0) - (current.data().reportCount ?? 0)), tipReportRevision: FieldValue.increment(1) });
           return next;
         });
         if (nextVersion !== null) await removeOldTipReports(tip, nextVersion);
       } else {
+        if (!/^(0|[1-9]\d{0,15})$/.test(expectedTipRevision ?? "")) throw rejected("Refresh reported tips before keeping one.");
         const reports = await tip.collection("reports").get();
+        const route = await publicRef.get();
+        if (!route.exists || (route.data().tipReportRevision ?? 0) !== Number(expectedTipRevision)) throw rejected("Reported tips changed. Refresh and review them again.");
         for (let i = 0; i < reports.docs.length; i += 400) {
           const batch = reports.docs.slice(i, i + 400);
           await db.runTransaction(async (tx) => {
@@ -670,7 +694,7 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
             current.forEach((report, index) => { if (report.exists && report.updateTime.isEqual(batch[index].updateTime)) { tx.delete(report.ref); removed++; } });
             if (removed) {
               tx.update(tip, { reportCount: Math.max(0, (currentTip.data().reportCount ?? 0) - removed) });
-              tx.update(publicRef, { tipReportCount: Math.max(0, (route.data().tipReportCount ?? 0) - removed) });
+              tx.update(publicRef, { tipReportCount: Math.max(0, (route.data().tipReportCount ?? 0) - removed), tipReportRevision: FieldValue.increment(1) });
             }
           });
         }
@@ -755,11 +779,12 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
         if (!previous?.text) return { saved: false, removed: false, nextVersion: tipGeneration(previous) };
         const nextVersion = tipGeneration(previous) + 1;
         tx.set(tip, { reportVersion: nextVersion });
-        tx.update(publicRef, { tipReportCount: Math.max(0, (publicSnap.data().tipReportCount ?? 0) - (previous.reportCount ?? 0)) });
+        tx.update(publicRef, { tipReportCount: Math.max(0, (publicSnap.data().tipReportCount ?? 0) - (previous.reportCount ?? 0)), tipReportRevision: FieldValue.increment(1) });
         return { saved: false, removed: true, nextVersion };
       }
       // Edits retain existing reports for moderator review.
       tx.set(tip, { text: clean, createdAt: previous?.createdAt ?? FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), reportCount: previous?.reportCount ?? 0, ...(previous?.reportVersion ? { reportVersion: previous.reportVersion } : {}) });
+      if ((previous?.reportCount ?? 0) > 0 && previous.text !== clean) tx.update(publicRef, { tipReportRevision: FieldValue.increment(1) });
       return { saved: true, tipId: tip.id };
     });
     if (result.nextVersion) await removeOldTipReports(tip, result.nextVersion);
@@ -780,9 +805,9 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       if (reportSnap.exists) return { reported: false };
       tx.create(report, { reason, createdAt: FieldValue.serverTimestamp(), ...(version ? { reportVersion: version } : {}) });
       tx.update(tip, { reportCount: FieldValue.increment(1) });
-      tx.update(publicRef, { tipReportCount: FieldValue.increment(1) });
+      tx.update(publicRef, { tipReportCount: FieldValue.increment(1), tipReportRevision: FieldValue.increment(1) });
       return { reported: true };
     });
   }
-  return { createSpace, createInvitation, previewInvitation, acceptInvitation, cancelInvitation, listInvitations, cancelInvitationById, removeMember, createDrive, createRoute, editDrive, deleteDrive, deleteRoute, leaveSpace, deleteSpace, deleteAccount, reviewRoute, setReflection, publishRoute, unpublishRoute, reportPublicRoute, savePublicRoute, moderationStatus, listReportedRoutes, listRouteReportsPage, moderatePublicRoute, myRouteReview, rateRoute, setRouteTip, reportTip };
+  return { createSpace, createInvitation, previewInvitation, acceptInvitation, cancelInvitation, listInvitations, cancelInvitationById, removeMember, createDrive, createRoute, editDrive, deleteDrive, deleteRoute, leaveSpace, deleteSpace, deleteAccount, reviewRoute, setReflection, publishRoute, unpublishRoute, reportPublicRoute, savePublicRoute, moderationStatus, listReportedRoutes, listRouteReportsPage, listReportedTipsPage, moderatePublicRoute, myRouteReview, rateRoute, setRouteTip, reportTip };
 }

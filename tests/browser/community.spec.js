@@ -147,8 +147,22 @@ test("a manager shares a route, another family saves and reports it, and a moder
     await expect(modPage.getByText("The tip was kept", { exact: false })).toBeVisible();
     await reports.getByRole("button", { name: "Dismiss reports" }).click();
     await expect(reports).toContainText("No open reports.");
-    // More than one page must be reviewed before the dismiss action is enabled.
     const routeRef = db.doc(`publicRoutes/${publicId}`);
+    const tipRevision = (await routeRef.get()).data().tipReportRevision ?? 0;
+    const tipBatch = db.batch();
+    for (let index = 0; index < 21; index++) tipBatch.set(routeRef.collection("tips").doc(`synthetic-tip-${index}`), { text: `Queued tip ${index}`, reportCount: 1 });
+    tipBatch.update(routeRef, { tipReportCount: 21, tipReportRevision: tipRevision + 1 });
+    await tipBatch.commit();
+    await reports.getByRole("button", { name: "Refresh reports" }).click();
+    await reports.getByRole("button", { name: "Load more reported tips" }).click();
+    await expect(reports.getByRole("list", { name: "Reported tips" }).locator("li")).toHaveCount(21);
+    const cleanupTips = db.batch();
+    for (let index = 0; index < 21; index++) cleanupTips.delete(routeRef.collection("tips").doc(`synthetic-tip-${index}`));
+    cleanupTips.update(routeRef, { tipReportCount: 0, tipReportRevision: tipRevision + 2 });
+    await cleanupTips.commit();
+    await reports.getByRole("button", { name: "Refresh reports" }).click();
+    await expect(reports).toContainText("No open reports.");
+    // More than one page must be reviewed before the dismiss action is enabled.
     const revision = (await routeRef.get()).data().reportRevision ?? 0;
     const reportBatch = db.batch();
     for (let index = 0; index < 21; index++) reportBatch.set(routeRef.collection("reports").doc(`synthetic-${index}`), { reason: "other", note: `Report ${index}`, createdAt: new Date(Date.now() + index) });

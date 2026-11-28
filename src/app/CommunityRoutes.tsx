@@ -10,7 +10,7 @@ import { Card, CardHeader, RouteSketch, SkillTag, dangerButton, ghostButton, hea
 
 type Space = { id: string; learnerName: string; role: string };
 type PublicRoute = { id: string; name: string; description?: string; area: string; lengthKm?: number; line: string; practicedSkills?: string[]; practicedConditions?: string[]; saveCount?: number; practicedCount?: number; driveCount?: number; ratingCount?: number; starsTotal?: number; difficultyTotal?: number };
-type Reported = { id: string; name: string; area: string; reportCount: number; reportRevision: number; moreReports?: boolean; moreTips?: boolean; reports: { reason: string; note: string; createdAt: number }[]; tips?: { id: string; text: string; reportCount: number }[] };
+type Reported = { id: string; name: string; area: string; reportCount: number; reportRevision: number; tipReportRevision: number; moreReports?: boolean; moreTips?: boolean; reports: { reason: string; note: string; createdAt: number }[]; tips?: { id: string; text: string; reportCount: number }[] };
 type Tip = { id: string; text: string; updatedAt: number; reportCount: number };
 type MyReview = { canReview: boolean; rating: { stars: number; difficulty: number } | null; tip: string; tipId: string };
 const REASONS: [string, string][] = [["unsafe", "Unsafe for learners"], ["private", "Shows a private place"], ["inaccurate", "Wrong or outdated"], ["inappropriate", "Inappropriate name or description"], ["other", "Something else"]];
@@ -43,6 +43,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
   const [moderationState, setModerationState] = useState<"loading" | "ready" | "error">("loading");
   const [reported, setReported] = useState<Reported[]>([]);
   const [moreReported, setMoreReported] = useState(false);
+  const [reportCursors, setReportCursors] = useState({ routeCursor: "end", tipCursor: "end" });
   const [sort, setSort] = useState("newest");
   const [level, setLevel] = useState(0);
   const [review, setReview] = useState<MyReview | null>(null);
@@ -75,7 +76,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
       if (!status.moderator) { setModerator(false); setReported([]); setModerationState("ready"); return; }
       setModerator(true);
       const result = await sharedAccessRequest(uid, "listReportedRoutes", {});
-      if (alive.current) { setReported(result.routes); setMoreReported(!!result.moreRoutes); setModerationState("ready"); }
+      if (alive.current) { setReported(result.routes); setReportCursors({ routeCursor: result.routeCursor, tipCursor: result.tipCursor }); setMoreReported(!!result.moreRoutes); setModerationState("ready"); }
     } catch { if (alive.current) setModerationState("error"); }
   }, [uid]);
   // Load when the page is first opened, not at sign-in.
@@ -173,7 +174,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
   function moderate(item: Reported, action: "remove" | "dismiss" | "removeTip" | "keepTip", tipId = "") {
     if (action === "remove" && !window.confirm(`Remove “${item.name}” from the community library? The family who shared it keeps their own copy.`)) return;
     void run(async () => {
-      await sharedAccessRequest(uid, "moderatePublicRoute", { publicRouteId: item.id, action, ...(tipId ? { tipId } : {}), ...(action === "dismiss" ? { expectedReportCount: String(item.reportCount), expectedReportRevision: String(item.reportRevision) } : {}) });
+      await sharedAccessRequest(uid, "moderatePublicRoute", { publicRouteId: item.id, action, ...(tipId ? { tipId } : {}), ...(action === "dismiss" ? { expectedReportCount: String(item.reportCount), expectedReportRevision: String(item.reportRevision) } : {}), ...(action === "keepTip" ? { expectedTipRevision: String(item.tipReportRevision) } : {}) });
       if (!alive.current) return;
       setMessage(action === "remove" ? `“${item.name}” was removed from the library.` : action === "dismiss" ? `Reports for “${item.name}” were dismissed.` : action === "removeTip" ? "The tip was removed." : "The tip was kept and its reports cleared.");
       await Promise.all([refresh(), refreshReports()]);
@@ -185,18 +186,44 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
       if (alive.current) setReported((current) => current.map((entry) => entry.id === item.id && entry.reportRevision === item.reportRevision ? { ...entry, reports: [...entry.reports, ...result.reports], moreReports: result.moreReports } : entry));
     });
   }
+  function loadMoreReportedRoutes() {
+    void run(async () => {
+      const result = await sharedAccessRequest(uid, "listReportedRoutes", reportCursors);
+      if (!alive.current) return;
+      setReported((current) => {
+        const merged = [...current];
+        for (const item of result.routes as Reported[]) {
+          const index = merged.findIndex((entry) => entry.id === item.id);
+          if (index < 0) merged.push(item);
+          else {
+            const previous = merged[index];
+            merged[index] = { ...item, ...(previous.reportRevision === item.reportRevision ? { reports: previous.reports, moreReports: previous.moreReports } : {}), ...(previous.tipReportRevision === item.tipReportRevision ? { tips: previous.tips, moreTips: previous.moreTips } : {}) };
+          }
+        }
+        return merged;
+      });
+      setReportCursors({ routeCursor: result.routeCursor, tipCursor: result.tipCursor });
+      setMoreReported(!!result.moreRoutes);
+    });
+  }
+  function loadTipPage(item: Reported) {
+    void run(async () => {
+      const result = await sharedAccessRequest(uid, "listReportedTipsPage", { publicRouteId: item.id, offset: String(item.tips?.length ?? 0), expectedTipRevision: String(item.tipReportRevision) });
+      if (alive.current) setReported((current) => current.map((entry) => entry.id === item.id && entry.tipReportRevision === item.tipReportRevision ? { ...entry, tips: [...(entry.tips ?? []), ...result.tips], moreTips: result.moreTips } : entry));
+    });
+  }
 
   return <section className="space-y-5 text-sm" aria-label="Community routes">
     {!moderator && moderationState === "error" && <p role="status" className="rounded-xl bg-amber-50 p-3 text-amber-900">Could not check moderation access. <button type="button" className="underline" onClick={() => void refreshReports()}>Try again</button>.</p>}
     {moderator && <Card className="border-amber-200" aria-label="Reported routes">
       <CardHeader divided title="Reported routes" subtitle="Only moderators see this. Review each report, then remove the route or dismiss the reports." action={<button type="button" className={ghostButton} disabled={blocked} onClick={() => void refreshReports()}><RefreshCw size={13} aria-hidden="true" /> Refresh reports</button>} />
-      {moderationState === "ready" && moreReported && <p role="status" className="px-5 pt-3 text-amber-900">More reported routes are waiting. Resolve some shown here and refresh to see the rest.</p>}
+      {moderationState === "ready" && moreReported && <div className="px-5 pt-3"><button type="button" className={ghostButton} disabled={blocked} onClick={loadMoreReportedRoutes}>Load more reported routes</button><p className="mt-1 text-xs text-muted-foreground">Refresh reports to include changes made while you review.</p></div>}
       {moderationState === "loading" ? <p role="status" className="p-5">Checking reports…</p> : moderationState === "error" ? <p role="status" className="p-5 text-amber-900">Could not load reports. Refresh to try again.</p> : reported.length === 0 ? <p className="flex items-center gap-2 p-5 text-muted-foreground"><ShieldAlert size={15} className="text-[#0C7A8D]" aria-hidden="true" />No open reports.</p>
         : <ul className="divide-y divide-border">{reported.map((item) => <li key={item.id} className="flex flex-wrap items-start gap-3 px-5 py-4">
           <div className="min-w-0 flex-1"><p className="font-semibold" style={heading}>{item.name}</p><p className="text-xs text-muted-foreground">{item.area} · {plural(item.reportCount, "route report", "route reports")}{item.tips?.length ? ` · ${plural(item.tips.length, "reported tip", "reported tips")}` : ""}</p>
             <ul className="mt-2 space-y-1 text-xs">{item.reports.map((entry, index) => <li key={index}><span className="font-semibold">{REASONS.find(([key]) => key === entry.reason)?.[1] ?? entry.reason}</span>{entry.note && <> · “{entry.note}”</>}</li>)}</ul>
             {item.moreReports && <button type="button" className={`${ghostButton} mt-2`} disabled={blocked} onClick={() => loadReportPage(item)}>Load more reports</button>}
-            {item.moreTips && <p className="mt-2 text-xs text-amber-900">More reported tips are waiting. Resolve some shown here and refresh to see the rest.</p>}
+            {item.moreTips && <button type="button" className={`${ghostButton} mt-2`} disabled={blocked} onClick={() => loadTipPage(item)}>Load more reported tips</button>}
             {item.tips?.length ? <ul className="mt-2 space-y-2" aria-label="Reported tips">{item.tips.map((tip) => <li key={tip.id} className="rounded-lg bg-amber-50 p-2 text-xs"><p>“{tip.text}” <span className="text-muted-foreground">· {plural(tip.reportCount, "report", "reports")}</span></p><div className="mt-1.5 flex flex-wrap gap-2"><button type="button" className={dangerButton} disabled={blocked} onClick={() => moderate(item, "removeTip", tip.id)}>Remove tip</button><button type="button" className={ghostButton} disabled={blocked} onClick={() => moderate(item, "keepTip", tip.id)}>Keep tip</button></div></li>)}</ul> : null}</div>
           {item.reportCount > 0 && <div className="flex flex-wrap gap-2"><button type="button" className={dangerButton} disabled={blocked} onClick={() => moderate(item, "remove")}>Remove route</button><button type="button" className={ghostButton} disabled={blocked || !!item.moreReports || item.reports.length !== item.reportCount} onClick={() => moderate(item, "dismiss")}>Dismiss reports</button></div>}
         </li>)}</ul>}
