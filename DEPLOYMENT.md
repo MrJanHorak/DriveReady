@@ -50,6 +50,8 @@ The service refuses to start if a setting is missing or unsafe: a `demo-` projec
 
 ## Connect the web app
 
+The moderation report-review API requires the web app and service versions with report pagination and revision checks. Deploy them together and reload any older app tabs; older app versions cannot dismiss reports against the updated service.
+
 Add the service address to `.env.development.local` (for `npm run dev`) or to your web host's environment (for a deployed build):
 
 ```sh

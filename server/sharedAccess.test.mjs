@@ -613,13 +613,14 @@ test("managers publish approved routes without anything that identifies the fami
   const listed = (await service.listReportedRoutes({ idToken: mod.token })).routes.find((route) => route.id === publicRouteId);
   assert.equal(listed.reportCount, 2);
   assert.deepEqual(listed.reports.map((report) => report.reason).sort(), ["private", "unsafe"]);
-  assert.deepEqual(await service.moderatePublicRoute({ idToken: mod.token, publicRouteId, action: "dismiss" }), { dismissed: true });
+  assert.deepEqual(await service.moderatePublicRoute({ idToken: mod.token, publicRouteId, action: "dismiss", expectedReportCount: String(listed.reportCount), expectedReportRevision: String(listed.reportRevision) }), { dismissed: true });
   assert.equal((await db.doc(`publicRoutes/${publicRouteId}`).get()).data().reportCount, 0);
   assert.equal((await db.collection(`publicRoutes/${publicRouteId}/reports`).get()).size, 0);
   // Concurrent reports and dismissal must leave the queue count consistent.
   await service.reportPublicRoute({ idToken: other.token, publicRouteId, reason: "unsafe" });
-  await Promise.all([
-    service.moderatePublicRoute({ idToken: mod.token, publicRouteId, action: "dismiss" }),
+  const beforeRace = (await db.doc(`publicRoutes/${publicRouteId}`).get()).data();
+  await Promise.allSettled([
+    service.moderatePublicRoute({ idToken: mod.token, publicRouteId, action: "dismiss", expectedReportCount: String(beforeRace.reportCount), expectedReportRevision: String(beforeRace.reportRevision) }),
     service.reportPublicRoute({ idToken: outsider.token, publicRouteId, reason: "private" }),
   ]);
   assert.equal((await db.doc(`publicRoutes/${publicRouteId}`).get()).data().reportCount, (await db.collection(`publicRoutes/${publicRouteId}/reports`).get()).size);
@@ -771,4 +772,12 @@ test("moderation reports when its bounded queue or details omit pending work", a
   assert.equal(details.moreTips, true);
   assert.equal(details.reports.length, 20);
   assert.equal(details.tips.length, 20);
+  await assert.rejects(service.listRouteReportsPage({ idToken: "forged", publicRouteId: route.id, offset: "20", expectedReportCount: "21", expectedReportRevision: "0" }), /Not authorized/);
+  const page = await service.listRouteReportsPage({ idToken: mod.token, publicRouteId: route.id, offset: "20", expectedReportCount: "21", expectedReportRevision: "0" });
+  assert.equal(page.reports.length, 1);
+  assert.equal(page.moreReports, false);
+  await assert.rejects(service.moderatePublicRoute({ idToken: mod.token, publicRouteId: route.id, action: "dismiss", expectedReportCount: "20", expectedReportRevision: "0" }), /Reports changed/);
+  await db.doc(route.path).update({ reportRevision: 1 });
+  await assert.rejects(service.listRouteReportsPage({ idToken: mod.token, publicRouteId: route.id, offset: "20", expectedReportCount: "21", expectedReportRevision: "0" }), /Reports changed/);
+  await assert.rejects(service.moderatePublicRoute({ idToken: mod.token, publicRouteId: route.id, action: "dismiss", expectedReportCount: "21", expectedReportRevision: "0" }), /Reports changed/);
 });

@@ -564,7 +564,7 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       if (!publicSnap.exists) throw unauthorized();
       if (reportSnap.exists) return { reported: false };
       tx.create(report, { reason, note: note.trim(), createdAt: FieldValue.serverTimestamp() });
-      tx.update(publicRef, { reportCount: FieldValue.increment(1) });
+      tx.update(publicRef, { reportCount: FieldValue.increment(1), reportRevision: FieldValue.increment(1) });
       return { reported: true };
     });
   }
@@ -614,9 +614,24 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
     const docs = [...firstRoutes, ...firstTips.filter((item) => !firstRoutes.some((other) => other.id === item.id))];
     const routes = await Promise.all(docs.map(async (item) => {
       const [reports, tips] = await Promise.all([item.ref.collection("reports").orderBy("createdAt", "desc").limit(21).get(), item.ref.collection("tips").where("reportCount", ">", 0).limit(21).get()]);
-      return { id: item.id, name: item.data().name, area: item.data().area, reportCount: item.data().reportCount ?? 0, moreReports: reports.size > 20, moreTips: tips.size > 20, reports: reports.docs.slice(0, 20).map((report) => ({ reason: report.data().reason, note: report.data().note ?? "", createdAt: report.data().createdAt?.toMillis?.() ?? 0 })), tips: tips.docs.slice(0, 20).map((tip) => ({ id: tip.id, text: tip.data().text, reportCount: tip.data().reportCount })) };
+      return { id: item.id, name: item.data().name, area: item.data().area, reportCount: item.data().reportCount ?? 0, reportRevision: item.data().reportRevision ?? 0, moreReports: reports.size > 20, moreTips: tips.size > 20, reports: reports.docs.slice(0, 20).map((report) => ({ reason: report.data().reason, note: report.data().note ?? "", createdAt: report.data().createdAt?.toMillis?.() ?? 0 })), tips: tips.docs.slice(0, 20).map((tip) => ({ id: tip.id, text: tip.data().text, reportCount: tip.data().reportCount })) };
     }));
     return { routes, moreRoutes: routeReports.size > 50 || tipReports.size > 50 };
+  }
+  async function listRouteReportsPage({ idToken, publicRouteId, offset, expectedReportCount, expectedReportRevision }) {
+    await moderator(idToken);
+    if (!/^(0|[1-9]\d{0,5})$/.test(offset ?? "") || !/^(0|[1-9]\d{0,5})$/.test(expectedReportCount ?? "") || !/^(0|[1-9]\d{0,15})$/.test(expectedReportRevision ?? "")) throw rejected("Invalid report page.");
+    const publicRef = db.collection("publicRoutes").doc(checkId(publicRouteId));
+    // A transaction prevents a count change during the page read. The UI restarts
+    // review if a report is added or dismissed between pages.
+    return db.runTransaction(async (tx) => {
+      const route = await tx.get(publicRef);
+      if (!route.exists) throw unauthorized();
+      const count = route.data().reportCount ?? 0;
+      if (count !== Number(expectedReportCount) || (route.data().reportRevision ?? 0) !== Number(expectedReportRevision)) throw rejected("Reports changed. Refresh and review them again.");
+      const reports = await tx.get(publicRef.collection("reports").orderBy("createdAt", "desc").offset(Number(offset)).limit(21));
+      return { reports: reports.docs.slice(0, 20).map((report) => ({ reason: report.data().reason, note: report.data().note ?? "", createdAt: report.data().createdAt?.toMillis?.() ?? 0 })), moreReports: reports.size > 20 };
+    });
   }
   // Tip tombstones carry a monotonically increasing generation. Old report IDs
   // cannot collide with reports made after the tip is posted again.
@@ -627,7 +642,7 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
     for (const report of reports.docs) if (tipGeneration(report.data()) < beforeVersion) writer.delete(report.ref);
     await writer.close();
   }
-  async function moderatePublicRoute({ idToken, publicRouteId, action, tipId: targetTip = "" }) {
+  async function moderatePublicRoute({ idToken, publicRouteId, action, tipId: targetTip = "", expectedReportCount, expectedReportRevision }) {
     await moderator(idToken);
     if (!["remove", "dismiss", "removeTip", "keepTip"].includes(action)) throw rejected("Invalid moderation action.");
     const publicRef = db.collection("publicRoutes").doc(checkId(publicRouteId));
@@ -663,9 +678,12 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       return { [action === "removeTip" ? "removed" : "kept"]: true };
     }
     if (action === "dismiss") {
+      if (!/^(0|[1-9]\d{0,5})$/.test(expectedReportCount ?? "") || !/^(0|[1-9]\d{0,15})$/.test(expectedReportRevision ?? "")) throw rejected("Refresh reports before dismissing them.");
       // Each batch and its count update are atomic with respect to new reports.
       // Only reports in the original snapshot are dismissed; later reports remain visible.
       const reports = await publicRef.collection("reports").get();
+      const route = await publicRef.get();
+      if (!route.exists || route.data().reportCount !== Number(expectedReportCount) || (route.data().reportRevision ?? 0) !== Number(expectedReportRevision) || reports.size !== Number(expectedReportCount)) throw rejected("Reports changed. Refresh and review them again.");
       for (let i = 0; i < reports.docs.length; i += 400) {
         const refs = reports.docs.slice(i, i + 400).map((item) => item.ref);
         await db.runTransaction(async (tx) => {
@@ -673,7 +691,7 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
           if (!route.exists) return;
           let removed = 0;
           current.forEach((report, index) => { if (report.exists && report.updateTime.isEqual(reports.docs[i + index].updateTime)) { tx.delete(report.ref); removed++; } });
-          if (removed) tx.update(publicRef, { reportCount: Math.max(0, (route.data().reportCount ?? 0) - removed) });
+          if (removed) tx.update(publicRef, { reportCount: Math.max(0, (route.data().reportCount ?? 0) - removed), reportRevision: FieldValue.increment(1) });
         });
       }
       return { dismissed: true };
@@ -766,5 +784,5 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       return { reported: true };
     });
   }
-  return { createSpace, createInvitation, previewInvitation, acceptInvitation, cancelInvitation, listInvitations, cancelInvitationById, removeMember, createDrive, createRoute, editDrive, deleteDrive, deleteRoute, leaveSpace, deleteSpace, deleteAccount, reviewRoute, setReflection, publishRoute, unpublishRoute, reportPublicRoute, savePublicRoute, moderationStatus, listReportedRoutes, moderatePublicRoute, myRouteReview, rateRoute, setRouteTip, reportTip };
+  return { createSpace, createInvitation, previewInvitation, acceptInvitation, cancelInvitation, listInvitations, cancelInvitationById, removeMember, createDrive, createRoute, editDrive, deleteDrive, deleteRoute, leaveSpace, deleteSpace, deleteAccount, reviewRoute, setReflection, publishRoute, unpublishRoute, reportPublicRoute, savePublicRoute, moderationStatus, listReportedRoutes, listRouteReportsPage, moderatePublicRoute, myRouteReview, rateRoute, setRouteTip, reportTip };
 }

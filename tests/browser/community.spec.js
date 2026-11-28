@@ -147,6 +147,20 @@ test("a manager shares a route, another family saves and reports it, and a moder
     await expect(modPage.getByText("The tip was kept", { exact: false })).toBeVisible();
     await reports.getByRole("button", { name: "Dismiss reports" }).click();
     await expect(reports).toContainText("No open reports.");
+    // More than one page must be reviewed before the dismiss action is enabled.
+    const routeRef = db.doc(`publicRoutes/${publicId}`);
+    const revision = (await routeRef.get()).data().reportRevision ?? 0;
+    const reportBatch = db.batch();
+    for (let index = 0; index < 21; index++) reportBatch.set(routeRef.collection("reports").doc(`synthetic-${index}`), { reason: "other", note: `Report ${index}`, createdAt: new Date(Date.now() + index) });
+    reportBatch.update(routeRef, { reportCount: 21, reportRevision: revision + 1 });
+    await reportBatch.commit();
+    await reports.getByRole("button", { name: "Refresh reports" }).click();
+    await expect(reports.getByRole("button", { name: "Dismiss reports" })).toBeDisabled();
+    await reports.getByRole("button", { name: "Load more reports" }).click();
+    await expect(reports).toContainText("Report 0");
+    await expect(reports.getByRole("button", { name: "Dismiss reports" })).toBeEnabled();
+    await reports.getByRole("button", { name: "Dismiss reports" }).click();
+    await expect(reports).toContainText("No open reports.");
     await modPage.route("**/v1/moderation/reports", (route) => route.fulfill({ status: 503, body: "unavailable" }));
     await reports.getByRole("button", { name: "Refresh reports" }).click();
     await expect(reports).toContainText("Could not load reports");
