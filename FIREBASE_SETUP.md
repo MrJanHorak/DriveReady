@@ -42,7 +42,7 @@ For a deployed web app, add its domain under Authentication → Settings → **A
 
 ## Account and abuse controls
 
-The sign-up form asks new users for at least 12 characters; existing users can still sign in with their current passwords. This browser check is bypassable. Configure Firebase Authentication's password policy with a minimum of 12 characters and no forced upgrade at sign-in to enforce the rule for new accounts while preserving existing access. A read-only check on November 27, 2026 found email enumeration protection enabled and no project-level password policy returned for the development project. Review the impact before changing a live policy. See [Firebase password authentication](https://firebase.google.com/docs/auth/web/password-auth).
+The sign-up form asks new users for at least 12 characters; existing users can still sign in with their current passwords. This browser check is bypassable. On November 27, 2026, the development Firebase project was configured with a server-side minimum of 12 characters and no forced upgrade at sign-in; email enumeration protection was already enabled. Configure and independently verify equivalent settings on a future production project. See [Firebase password authentication](https://firebase.google.com/docs/auth/web/password-auth).
 
 App Check is optional and disabled unless the site key is configured. To stage it for a real deployment:
 
