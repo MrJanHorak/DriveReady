@@ -41,6 +41,8 @@ Updated November 12, 2026, after the single-supervisor workspace was removed. Th
 4. **Hosting review:** confirm TLS, region, log retention and who has access on the chosen host.
 5. **Committed configuration archive:** a temporary source archive (`_dr_src.tgz`) committed on November 11, 2026 contained `.env.development.local`, which holds the development project's web app settings. It holds no passwords or service-account keys, and these values ship in any web build anyway. Remove the file from the repository. Consider restricting the development browser API key to the expected domains in Google Cloud Console. `.gitignore` now blocks archives and common service-account key file names.
 
+November 27, 2026: new community reports emit a content-free `moderation_report_created` log event to support alert configuration. This is best-effort and is not a notification system or a substitute for checking the moderation queue. A read-only check found PITR disabled, no backup schedules on the development default database, and project billing disabled; recovery remains unconfigured and untested.
+
 ## Dependency review
 
 The npm audit on November 2, 2026 reported no known production-dependency vulnerabilities after removing unused React Router, updating Vite and other build dependencies, and overriding Firestore's gRPC dependency to `1.14.7`. Adding the Admin SDK for the local membership prototype introduced six moderate advisories in development-only transitive dependencies; `npm audit fix` did not resolve them, and testing the available 13.x Admin release produced more advisories. The newer Admin version was retained. As of November 11, 2026 `firebase-admin` is a runtime dependency because the hosted service uses it.

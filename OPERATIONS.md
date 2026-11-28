@@ -37,7 +37,15 @@ To keep `.env.example` in step, add these commented lines to it:
 
 Anything in these variables, API keys included, is visible in the browser. Use keys that the provider lets you restrict to your site's domain.
 
+## Moderation monitoring
+
+New route and tip reports emit a structured service log event with `event` equal to `moderation_report_created` and `kind` equal to `route` or `tip`. It contains no report text, route ID, account ID, token, or location. Duplicate reports do not emit another event. This is an alert signal, not a durable queue: a process can stop after saving the report but before logging the event, and log delivery can fail. The moderator queue in the app remains the source of truth.
+
+Before a pilot, configure the host's log monitoring to alert the assigned moderators on this event, test delivery with a fictional report, and establish who checks the Community moderation queue and how often. Include a periodic manual queue check to catch missed events. Keep notifications free of report contents and identifying information; moderators should sign in to the app to review details. No alert destination is configured by this repository.
+
 ## Backups
+
+On November 27, 2026, a read-only check of the development project's default database found PITR disabled, no backup schedules, and project billing disabled. The setup below is a proposal, not a statement that backups are active. It requires linking a billing account, creates ongoing storage charges, and retains deleted data until the chosen recovery windows expire.
 
 ### What you have today
 
@@ -127,6 +135,7 @@ gcloud firestore databases restore \
 After restoring:
 
 - **To recover something specific** (for example one learner's space), copy those documents from the restored database back into the live one with a small Admin SDK script. Copy `spaces/{spaceId}` with its `members`, `drives`, `routes` and `invitations`, and each member's `users/{uid}/spaceLinks/{spaceId}`. Members whose sign-in accounts were deleted can't be restored this way.
+- Before copying anything back, verify the current authorization and deletion status with the affected people. A backup can contain members, invitation records, public routes, or personal data that were deliberately deleted after the backup. Never blindly restore them into the live database. Document the recovery scope, reconcile public-route/source records and current accounts, and have another operator review the exact write plan.
 - **For the last 7 days, PITR is usually simpler.** Read the documents as they were at a past minute and write them back, or clone or export the database at that minute.
 - **Delete the restored database when done.** It is billed like any other database, and it has no security rules until you deploy some to it.
 

@@ -147,6 +147,13 @@ test("a manager shares a route, another family saves and reports it, and a moder
     await expect(modPage.getByText("The tip was kept", { exact: false })).toBeVisible();
     await reports.getByRole("button", { name: "Dismiss reports" }).click();
     await expect(reports).toContainText("No open reports.");
+    await modPage.route("**/v1/moderation/reports", (route) => route.fulfill({ status: 503, body: "unavailable" }));
+    await reports.getByRole("button", { name: "Refresh reports" }).click();
+    await expect(reports).toContainText("Could not load reports");
+    await expect(reports).not.toContainText("No open reports.");
+    await modPage.unroute("**/v1/moderation/reports");
+    await reports.getByRole("button", { name: "Refresh reports" }).click();
+    await expect(reports).toContainText("No open reports.");
 
     // Family A stops sharing; it disappears for everyone, but B keeps its copy.
     page.on("dialog", (dialog) => dialog.accept());

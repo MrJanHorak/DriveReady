@@ -40,6 +40,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
   const [note, setNote] = useState("");
   const [message, setMessage] = useState("");
   const [moderator, setModerator] = useState(false);
+  const [moderationState, setModerationState] = useState<"loading" | "ready" | "error">("loading");
   const [reported, setReported] = useState<Reported[]>([]);
   const [sort, setSort] = useState("newest");
   const [level, setLevel] = useState(0);
@@ -66,13 +67,15 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
     } catch { if (alive.current) setState("error"); }
   }, [uid]);
   const refreshReports = useCallback(async () => {
+    setModerationState("loading");
     try {
       const status = await sharedAccessRequest(uid, "moderationStatus", {});
-      if (!alive.current || !status.moderator) return;
+      if (!alive.current) return;
+      if (!status.moderator) { setModerator(false); setReported([]); setModerationState("ready"); return; }
       setModerator(true);
       const result = await sharedAccessRequest(uid, "listReportedRoutes", {});
-      if (alive.current) setReported(result.routes);
-    } catch { /* not a moderator, or offline: the panel stays hidden */ }
+      if (alive.current) { setReported(result.routes); setModerationState("ready"); }
+    } catch { if (alive.current) setModerationState("error"); }
   }, [uid]);
   // Load when the page is first opened, not at sign-in.
   useEffect(() => { if (active && !loaded.current) { loaded.current = true; void refresh(); void refreshReports(); } }, [active, refresh, refreshReports]);
@@ -177,9 +180,10 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
   }
 
   return <section className="space-y-5 text-sm" aria-label="Community routes">
+    {!moderator && moderationState === "error" && <p role="status" className="rounded-xl bg-amber-50 p-3 text-amber-900">Could not check moderation access. <button type="button" className="underline" onClick={() => void refreshReports()}>Try again</button>.</p>}
     {moderator && <Card className="border-amber-200" aria-label="Reported routes">
       <CardHeader divided title="Reported routes" subtitle="Only moderators see this. Review each report, then remove the route or dismiss the reports." action={<button type="button" className={ghostButton} disabled={blocked} onClick={() => void refreshReports()}><RefreshCw size={13} aria-hidden="true" /> Refresh reports</button>} />
-      {reported.length === 0 ? <p className="flex items-center gap-2 p-5 text-muted-foreground"><ShieldAlert size={15} className="text-[#0C7A8D]" aria-hidden="true" />No open reports.</p>
+      {moderationState === "loading" ? <p role="status" className="p-5">Checking reports…</p> : moderationState === "error" ? <p role="status" className="p-5 text-amber-900">Could not load reports. Refresh to try again.</p> : reported.length === 0 ? <p className="flex items-center gap-2 p-5 text-muted-foreground"><ShieldAlert size={15} className="text-[#0C7A8D]" aria-hidden="true" />No open reports.</p>
         : <ul className="divide-y divide-border">{reported.map((item) => <li key={item.id} className="flex flex-wrap items-start gap-3 px-5 py-4">
           <div className="min-w-0 flex-1"><p className="font-semibold" style={heading}>{item.name}</p><p className="text-xs text-muted-foreground">{item.area} · {plural(item.reportCount, "route report", "route reports")}{item.tips?.length ? ` · ${plural(item.tips.length, "reported tip", "reported tips")}` : ""}</p>
             <ul className="mt-2 space-y-1 text-xs">{item.reports.map((entry, index) => <li key={index}><span className="font-semibold">{REASONS.find(([key]) => key === entry.reason)?.[1] ?? entry.reason}</span>{entry.note && <> · “{entry.note}”</>}</li>)}</ul>

@@ -73,3 +73,22 @@ test("connection checks run before anything else", async () => {
 test("an allowed-origin list is required", () => {
   assert.throws(() => createSharedGateway({ service: {}, allowedOrigins: [] }), /allowed origin/);
 });
+
+test("new moderation reports emit content-free alert events; duplicates do not", async () => {
+  let routeCalls = 0;
+  const service = {
+    reportPublicRoute: async () => ({ reported: ++routeCalls === 1 }),
+    reportTip: async () => ({ reported: true }),
+  };
+  await withServer({ service }, async ({ base, logs }) => {
+    const route = { publicRouteId: "private-id", reason: "private", note: "private details" };
+    assert.equal((await post(base, "/v1/public/report", route)).status, 200);
+    assert.equal((await post(base, "/v1/public/report", route)).status, 200);
+    assert.equal((await post(base, "/v1/public/report-tip", { publicRouteId: "private-id", tipId: "private-tip", reason: "other" })).status, 200);
+    assert.deepEqual(logs.filter((entry) => entry.event), [
+      { event: "moderation_report_created", kind: "route" },
+      { event: "moderation_report_created", kind: "tip" },
+    ]);
+    assert.doesNotMatch(JSON.stringify(logs), /private-id|private-tip|private details|token\.abc/);
+  });
+});

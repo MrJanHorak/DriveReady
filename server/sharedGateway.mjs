@@ -119,6 +119,11 @@ export function createSharedGateway({ service, allowedOrigins, acceptConnection 
     if (!body || typeof body !== "object" || Array.isArray(body) || !fields.every((field) => Object.hasOwn(body, field) && typeof body[field] === "string") || !Object.keys(body).every((field) => [...fields, ...optional].includes(field) && typeof body[field] === "string")) { respond(400, failure); return; }
     try {
       const result = await service[action]({ ...body, idToken: match[1] });
+      // A content-free signal for log-based alerting. Duplicate reports do not
+      // generate alerts, and the event contains no identifiers or report details.
+      if (result?.reported === true && (action === "reportPublicRoute" || action === "reportTip")) {
+        log({ event: "moderation_report_created", kind: action === "reportTip" ? "tip" : "route" });
+      }
       respond(200, result ?? { ok: true });
     } catch (error) {
       // Refusals that changed nothing carry a reason the person can act on; anything

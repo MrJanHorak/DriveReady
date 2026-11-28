@@ -95,7 +95,8 @@ Create an account in the app, then send a verification email from the **Account*
 
 - Rate limiting is per instance and in memory. It slows bursts but is not abuse protection across instances, and there is no sign-up abuse control.
 - Invitations are not emailed; managers share codes themselves.
-- There is no data deletion, account deletion, backup, monitoring or alerting.
+- Space, drive, route and account deletion exist; recovery and retention still require an operational policy and tested backups.
+- New community reports produce a content-free `moderation_report_created` service log event, but no alert destination or delivery guarantee is configured. See [OPERATIONS.md](OPERATIONS.md#moderation-monitoring).
 - The public OSRM and OpenStreetMap services are for light testing only (see the README).
 
 See [SECURITY_REVIEW.md](SECURITY_REVIEW.md) for the full list before any real family data.
