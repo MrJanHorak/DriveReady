@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { applicationDefault, cert, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { getAppCheck } from "firebase-admin/app-check";
 import { createSharedAccessService } from "./sharedAccess.mjs";
 import { createRateLimiter, createSharedGateway } from "./sharedGateway.mjs";
 import { clientAddress, loadConfig } from "./config.mjs";
@@ -24,6 +25,8 @@ const handler = createSharedGateway({
   allowedOrigins: config.allowedOrigins,
   clientKey: (req) => clientAddress(req, config.trustProxy),
   allow: createRateLimiter({ limit: config.rateLimitPerMinute }),
+  appCheckMode: config.appCheckMode,
+  verifyAppCheck: async (token) => { await getAppCheck(app).verifyToken(token); return true; },
   // Structured, content-free request log: no bodies, tokens, IPs or account IDs.
   log: (entry) => console.log(JSON.stringify({ ...entry, at: new Date().toISOString() })),
 });

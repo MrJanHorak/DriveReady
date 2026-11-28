@@ -1,5 +1,6 @@
 import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, startAfter } from "firebase/firestore";
-import { auth, db } from "./firebaseClient";
+import { auth, db, appCheck } from "./firebaseClient";
+import { getToken as getAppCheckToken } from "firebase/app-check";
 
 import { firebaseConfigured } from "./firebaseClient";
 
@@ -38,9 +39,13 @@ export async function sharedAccessRequest(uid, action, body) {
   const user = currentUser(uid);
   if (!Object.hasOwn(paths, action)) throw new Error("Unsupported operation.");
   const idToken = await user.getIdToken(true);
+  let appCheckToken = "";
+  if (appCheck) {
+    try { appCheckToken = (await getAppCheckToken(appCheck)).token; } catch { /* the server decides whether a missing token is allowed */ }
+  }
   if (currentUser(uid) !== user) throw new Error("Account changed.");
   const response = await fetch(`${gateway}${paths[action]}`, {
-    method: "POST", headers: { Authorization: `Bearer ${idToken}`, "Content-Type": "application/json" },
+    method: "POST", headers: { Authorization: `Bearer ${idToken}`, "Content-Type": "application/json", ...(appCheckToken ? { "X-Firebase-AppCheck": appCheckToken } : {}) },
     body: JSON.stringify(body), credentials: "omit", cache: "no-store", redirect: "error",
   });
   // 422: the service refused before changing anything and says why.

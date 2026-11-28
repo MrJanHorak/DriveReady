@@ -43,6 +43,8 @@ Updated November 12, 2026, after the single-supervisor workspace was removed. Th
 
 November 27, 2026: new community reports emit a content-free `moderation_report_created` log event to support alert configuration. This is best-effort and is not a notification system or a substitute for checking the moderation queue. A read-only check found PITR disabled, no backup schedules on the development default database, and project billing disabled; recovery remains unconfigured and untested.
 
+Account-control work: the browser asks new users for at least 12 password characters, but Firebase must enforce its own policy against direct API calls. A read-only development Auth configuration check returned no project-level password policy, showed email enumeration protection enabled, and reported the Identity Platform subtype. The browser and service now support optional App Check, with service modes `off`, `monitor` and `enforce`; they default to off and no App Check registration or enforcement has been enabled by these code changes. The rollout and limitations are in [FIREBASE_SETUP.md](FIREBASE_SETUP.md#account-and-abuse-controls).
+
 ## Dependency review
 
 The npm audit on November 2, 2026 reported no known production-dependency vulnerabilities after removing unused React Router, updating Vite and other build dependencies, and overriding Firestore's gRPC dependency to `1.14.7`. Adding the Admin SDK for the local membership prototype introduced six moderate advisories in development-only transitive dependencies; `npm audit fix` did not resolve them, and testing the available 13.x Admin release produced more advisories. The newer Admin version was retained. As of November 11, 2026 `firebase-admin` is a runtime dependency because the hosted service uses it.

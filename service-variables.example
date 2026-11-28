@@ -20,3 +20,7 @@ TRUST_PROXY=true
 # RATE_LIMIT_PER_MINUTE=120
 # Who may review reported community routes (comma-separated, verified emails)
 # MODERATOR_EMAILS=driveready.team@example.com
+
+# App Check for the shared service: off (default), monitor, or enforce.
+# Set monitor first and inspect logs before enforcing. Requires a registered web app.
+# APP_CHECK_MODE=monitor

@@ -39,6 +39,8 @@ function parseModerators(value) {
 export function loadConfig(env) {
   const projectId = env.FIREBASE_PROJECT_ID?.trim();
   if (!projectId) throw new Error("FIREBASE_PROJECT_ID is required.");
+  const appCheckMode = env.APP_CHECK_MODE?.trim() || "off";
+  if (!["off", "monitor", "enforce"].includes(appCheckMode)) throw new Error("APP_CHECK_MODE must be off, monitor, or enforce.");
   const usesEmulators = !!(env.FIRESTORE_EMULATOR_HOST || env.FIREBASE_AUTH_EMULATOR_HOST);
   if (usesEmulators) {
     // Only for testing this entry point locally: never mix emulators and a real project.
@@ -63,6 +65,7 @@ export function loadConfig(env) {
     trustProxy: env.TRUST_PROXY === "true",
     rateLimitPerMinute: positiveInt(env.RATE_LIMIT_PER_MINUTE, 120, "RATE_LIMIT_PER_MINUTE"),
     moderatorEmails: parseModerators(env.MODERATOR_EMAILS),
+    appCheckMode,
   };
 }
 

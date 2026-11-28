@@ -12,6 +12,7 @@ test("valid settings load with defaults", () => {
   assert.equal(config.serviceAccount, null);
   assert.equal(config.trustProxy, false);
   assert.equal(config.rateLimitPerMinute, 120);
+  assert.equal(config.appCheckMode, "off");
 });
 
 test("service account JSON is accepted raw or base64 and must match the project", () => {
@@ -32,6 +33,9 @@ test("unsafe or malformed settings are refused", () => {
   assert.throws(() => loadConfig({ ...base, FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080" }), /Emulator settings/);
   assert.throws(() => loadConfig({ ...base, PORT: "abc" }), /PORT/);
   assert.throws(() => loadConfig({ ...base, RATE_LIMIT_PER_MINUTE: "0" }), /RATE_LIMIT_PER_MINUTE/);
+  assert.throws(() => loadConfig({ ...base, APP_CHECK_MODE: "optional" }), /APP_CHECK_MODE/);
+  assert.equal(loadConfig({ ...base, APP_CHECK_MODE: "monitor" }).appCheckMode, "monitor");
+  assert.equal(loadConfig({ ...base, APP_CHECK_MODE: "enforce" }).appCheckMode, "enforce");
 });
 
 test("emulators are allowed only when explicitly requested with a demo project", () => {

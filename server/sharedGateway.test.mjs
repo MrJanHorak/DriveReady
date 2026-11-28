@@ -92,3 +92,21 @@ test("new moderation reports emit content-free alert events; duplicates do not",
     assert.doesNotMatch(JSON.stringify(logs), /private-id|private-tip|private details|token\.abc/);
   });
 });
+
+test("App Check can monitor or enforce verification without logging tokens", async () => {
+  const verifyAppCheck = async (token) => { if (token !== "valid.app.token") throw new Error("private verifier detail"); return true; };
+  for (const mode of ["monitor", "enforce"]) {
+    await withServer({ appCheckMode: mode, verifyAppCheck }, async ({ base, calls, logs }) => {
+      const preflight = await fetch(`${base}/v1/spaces`, { method: "OPTIONS", headers: { Origin: origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type,x-firebase-appcheck" } });
+      assert.match(preflight.headers.get("access-control-allow-headers"), /X-Firebase-AppCheck/i);
+      const body = { learnerName: "Test" };
+      assert.equal((await post(base, "/v1/spaces", body)).status, mode === "enforce" ? 401 : 200);
+      assert.equal((await post(base, "/v1/spaces", body, { "X-Firebase-AppCheck": "invalid.app.token" })).status, mode === "enforce" ? 401 : 200);
+      assert.equal((await post(base, "/v1/spaces", body, { "X-Firebase-AppCheck": "valid.app.token" })).status, 200);
+      assert.equal(calls.length, mode === "enforce" ? 1 : 3);
+      assert.deepEqual(logs.filter((entry) => entry.event === "app_check_verification").map((entry) => entry.result), ["invalid", "invalid", "valid"]);
+      assert.doesNotMatch(JSON.stringify(logs), /valid\.app\.token|private verifier detail/);
+    });
+  }
+  assert.throws(() => createSharedGateway({ service: {}, allowedOrigins: [origin], appCheckMode: "enforce" }), /App Check/);
+});

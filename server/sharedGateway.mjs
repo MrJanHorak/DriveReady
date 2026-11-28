@@ -81,8 +81,9 @@ export function createRateLimiter({ limit = 120, windowMs = 60_000, now = Date.n
  * @param {(key: string) => boolean} [options.allow]  Rate limiter; return false to reject.
  * @param {(entry: {method: string, path: string, status: number, ms: number}) => void} [options.log]
  */
-export function createSharedGateway({ service, allowedOrigins, acceptConnection = () => true, clientKey = (req) => req.socket.remoteAddress ?? "unknown", allow = () => true, log = () => {} }) {
+export function createSharedGateway({ service, allowedOrigins, acceptConnection = () => true, clientKey = (req) => req.socket.remoteAddress ?? "unknown", allow = () => true, appCheckMode = "off", verifyAppCheck, log = () => {} }) {
   if (!Array.isArray(allowedOrigins) || !allowedOrigins.length) throw new Error("At least one allowed origin is required.");
+  if (!["off", "monitor", "enforce"].includes(appCheckMode) || (appCheckMode !== "off" && typeof verifyAppCheck !== "function")) throw new Error("Invalid App Check configuration.");
   const origins = new Set(allowedOrigins);
   return async (req, res) => {
     const started = Date.now();
@@ -106,7 +107,7 @@ export function createSharedGateway({ service, allowedOrigins, acceptConnection 
     if (req.method === "OPTIONS") {
       if (req.headers["access-control-request-method"] !== "POST") { respond(405, failure); return; }
       res.setHeader("Access-Control-Allow-Methods", "POST");
-      res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Firebase-AppCheck");
       res.setHeader("Access-Control-Max-Age", "600");
       res.writeHead(204); res.end(); return;
     }
@@ -114,6 +115,15 @@ export function createSharedGateway({ service, allowedOrigins, acceptConnection 
     if (!allow(clientKey(req))) { res.setHeader("Retry-After", "60"); respond(429, failure); return; }
     const match = /^Bearer ([A-Za-z0-9_.-]{1,4096})$/.exec(req.headers.authorization ?? "");
     if (!match) { respond(401, failure); return; }
+    if (appCheckMode !== "off") {
+      const token = req.headers["x-firebase-appcheck"];
+      let valid = false;
+      if (typeof token === "string" && /^[A-Za-z0-9_.-]{1,4096}$/.test(token)) {
+        try { valid = (await verifyAppCheck(token)) === true; } catch { /* generic failure */ }
+      }
+      log({ event: "app_check_verification", result: valid ? "valid" : "invalid", mode: appCheckMode });
+      if (!valid && appCheckMode === "enforce") { respond(401, failure); return; }
+    }
     if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers["content-type"] ?? "")) { respond(415, failure); return; }
     let body;
     try { body = JSON.parse(await readBody(req)); } catch { respond(400, failure); return; }

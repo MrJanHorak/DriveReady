@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Card, heading, mono } from "./design";
 import { PRIVACY_CONTACT, privacyContactIsPlaceholder } from "./contact";
 import { routing, tiles } from "./mapProviders";
+import { appCheck } from "./firebaseClient";
 
 // Plain-language privacy notice for the development preview. Keep it in step with
 // what the code and hosting actually do (see FIREBASE_SETUP.md and DEPLOYMENT.md).
@@ -48,6 +49,7 @@ export default function Privacy() {
       <Section title="Services involved">
         <ul className="list-disc space-y-1.5 pl-5">
           <li><strong>Google Firebase</strong> (Authentication and Cloud Firestore, United States) stores accounts and practice data.</li>
+          {appCheck && <li><strong>Google reCAPTCHA Enterprise</strong> helps protect this service from automated abuse and processes information about your browser and interactions.</li>}
           <li><strong>Railway</strong> runs DriveReady’s service, which checks permissions and saves changes. DriveReady’s own request logs record only the request path, result and timing.</li>
           <li><strong>Vercel</strong> serves the web app.</li>
           <li>{tiles.custom ? <><strong>The map image provider</strong> configured for this site</> : <><strong>OpenStreetMap</strong></>} provides the map images, so it sees the map area you view and your internet address.</li>
