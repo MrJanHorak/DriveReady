@@ -80,7 +80,8 @@ test("new moderation reports emit content-free alert events; duplicates do not",
     reportPublicRoute: async () => ({ reported: ++routeCalls === 1 }),
     reportTip: async () => ({ reported: true }),
   };
-  await withServer({ service }, async ({ base, logs }) => {
+  const alerts = [];
+  await withServer({ service, onReport: (kind) => { alerts.push(kind); throw new Error("alert failure must not matter"); } }, async ({ base, logs }) => {
     const route = { publicRouteId: "private-id", reason: "private", note: "private details" };
     assert.equal((await post(base, "/v1/public/report", route)).status, 200);
     assert.equal((await post(base, "/v1/public/report", route)).status, 200);
@@ -90,6 +91,7 @@ test("new moderation reports emit content-free alert events; duplicates do not",
       { event: "moderation_report_created", kind: "tip" },
     ]);
     assert.doesNotMatch(JSON.stringify(logs), /private-id|private-tip|private details|token\.abc/);
+    assert.deepEqual(alerts, ["route", "tip"]);
   });
 });
 

@@ -23,6 +23,7 @@ export const ROUTES = Object.freeze({
   "/v1/account/delete": { action: "deleteAccount", fields: ["confirmEmail"] },
   "/v1/routes/review": { action: "reviewRoute", fields: ["spaceId", "routeId", "decision"], optional: ["reason"] },
   "/v1/drives/reflection": { action: "setReflection", fields: ["spaceId", "driveId", "reflection"] },
+  "/v1/spaces/start-plan": { action: "setStartPlan", fields: ["spaceId", "stage"], optional: ["focus"] },
   "/v1/public/publish": { action: "publishRoute", fields: ["spaceId", "routeId", "name", "area", "confirmPrivacy"], optional: ["description", "practicedSkills", "practicedConditions"] },
   "/v1/public/unpublish": { action: "unpublishRoute", fields: ["spaceId", "routeId"] },
   "/v1/public/report": { action: "reportPublicRoute", fields: ["publicRouteId", "reason"], optional: ["note"] },
@@ -80,8 +81,9 @@ export function createRateLimiter({ limit = 120, windowMs = 60_000, now = Date.n
  * @param {(req: import("node:http").IncomingMessage) => string} [options.clientKey]  Rate-limit key for a request.
  * @param {(key: string) => boolean} [options.allow]  Rate limiter; return false to reject.
  * @param {(entry: {method: string, path: string, status: number, ms: number}) => void} [options.log]
+ * @param {(kind: "route" | "tip") => unknown} [options.onReport]  Called after a new report is saved (moderator email alerts).
  */
-export function createSharedGateway({ service, allowedOrigins, acceptConnection = () => true, clientKey = (req) => req.socket.remoteAddress ?? "unknown", allow = () => true, appCheckMode = "off", verifyAppCheck, log = () => {} }) {
+export function createSharedGateway({ service, allowedOrigins, acceptConnection = () => true, clientKey = (req) => req.socket.remoteAddress ?? "unknown", allow = () => true, appCheckMode = "off", verifyAppCheck, log = () => {}, onReport = () => {} }) {
   if (!Array.isArray(allowedOrigins) || !allowedOrigins.length) throw new Error("At least one allowed origin is required.");
   if (!["off", "monitor", "enforce"].includes(appCheckMode) || (appCheckMode !== "off" && typeof verifyAppCheck !== "function")) throw new Error("Invalid App Check configuration.");
   const origins = new Set(allowedOrigins);
@@ -134,7 +136,10 @@ export function createSharedGateway({ service, allowedOrigins, acceptConnection 
       // A content-free signal for log-based alerting. Duplicate reports do not
       // generate alerts, and the event contains no identifiers or report details.
       if (result?.reported === true && (action === "reportPublicRoute" || action === "reportTip")) {
-        log({ event: "moderation_report_created", kind: action === "reportTip" ? "tip" : "route" });
+        const kind = action === "reportTip" ? "tip" : "route";
+        log({ event: "moderation_report_created", kind });
+        // Best-effort and not awaited: an alert problem never affects the report.
+        try { Promise.resolve(onReport(kind)).catch(() => {}); } catch { /* ignore */ }
       }
       respond(200, result ?? { ok: true });
     } catch (error) {

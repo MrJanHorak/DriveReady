@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ClipboardList, FileText, Globe2, LayoutDashboard, Map, Navigation, Shield, UserCircle2, Users } from "lucide-react";
+import { ClipboardList, Compass, FileText, Globe2, LayoutDashboard, Map, Navigation, Shield, UserCircle2, Users } from "lucide-react";
 import Workspace from "./Workspace";
 import StateRequirements from "./StateRequirements";
 import Privacy from "./Privacy";
@@ -8,6 +8,7 @@ import { loadPendingInvite, takeInviteFromLocation } from "./inviteLink";
 import { heading, mono } from "./design";
 
 const navItems = [
+  { id: "start", label: "Where to start", icon: <Compass size={17} /> },
   { id: "dashboard", label: "Dashboard", icon: <LayoutDashboard size={17} /> },
   { id: "routes", label: "Routes", icon: <Map size={17} /> },
   { id: "community", label: "Community", icon: <Globe2 size={17} /> },

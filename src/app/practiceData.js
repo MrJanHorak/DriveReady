@@ -2,6 +2,7 @@
 export const PRACTICE_SKILLS = [
   "Starting and stopping", "Turns", "Intersections", "Lane changes",
   "Parking", "Backing up", "Highway merging", "Roundabouts",
+  "Mirror and blind-spot checks", "Speed control", "Following distance",
 ];
 
 export const PRACTICE_CONDITIONS = [

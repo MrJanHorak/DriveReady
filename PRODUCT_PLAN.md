@@ -84,6 +84,8 @@ Community routes and tips need reporting, moderation, and a way to flag outdated
 6. **Privacy and operations:** How will data deletion, retention, access to accounts belonging to minors, backups, recovery, and support work before real family data is used?
 7. **Launch and geography:** Anyone may sign up; define the practical rollout and initial Augusta seed coverage. Decide location precision and discovery radius without exposing homes or routines.
 
+*Decided December 1, 2026 ("Where to start"):* the starting stage and focus are saved on the learner space and shared with its members (supervisors set them, learners read them); the practice location stays on the device, rounded to about 1 km; families can search community routes near them; three skills were added (mirror and blind-spot checks, speed control, following distance).
+
 The proposed role model, invitation boundaries, and migration requirements are documented in [SHARED_ACCESS_DESIGN.md](SHARED_ACCESS_DESIGN.md). Invited supervisors should see the full practice history; learners should initially view shared notes and progress, with their own writing added later.
 
 ## Engineering starting point

@@ -4,13 +4,21 @@ const SharedPractice = lazy(() => import("./SharedPractice"));
 const SharedRoutes = lazy(() => import("./SharedRoutes"));
 const SharedDashboard = lazy(() => import("./SharedDashboard"));
 const CommunityRoutes = lazy(() => import("./CommunityRoutes"));
+const WhereToStart = lazy(() => import("./WhereToStart"));
+import type { CommunityRequest } from "./CommunityRoutes";
+import { stageById } from "./startGuide";
+import { Compass, X } from "lucide-react";
 import type { TimerDraft } from "./DriveTimer";
 import { Copy, Link2, Plus, RefreshCw, Share2 } from "lucide-react";
 import { Badge, Card, CardHeader, dangerButton, ghostButton, heading, mono, primaryButton } from "./design";
 import { inviteLink, parseInvite, savePendingInvite } from "./inviteLink";
 import { usePendingInvite } from "./usePendingInvite";
 
-type Space = { id: string; learnerName: string; role: string; deleting?: boolean };
+type Space = { id: string; learnerName: string; role: string; deleting?: boolean; startPlan?: { stage: string; focus: string[] } | null };
+const LANDED_KEY = "driveready.landed.v1";
+const hideCardKey = (uid: string) => `driveready.hideStartCard.v1.${uid}`;
+const readFlag = (store: () => Storage, key: string) => { try { return store().getItem(key) === "1"; } catch { return false; } };
+const writeFlag = (store: () => Storage, key: string) => { try { store().setItem(key, "1"); } catch { /* storage unavailable */ } };
 type Preview = { learnerName: string; role: string; expiresAt: number };
 type Member = { uid: string; role: string; email: string };
 type Invitation = { id: string; recipientEmail: string; role: string; expiresAt: number };
@@ -55,6 +63,10 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
   // Bumped whenever a route is saved, so the drive form picks it up without a manual refresh.
   const [routesVersion, setRoutesVersion] = useState(0);
   const [dashboardSpace, setDashboardSpace] = useState("");
+  const [communityRequest, setCommunityRequest] = useState<CommunityRequest | null>(null);
+  const [hideStartCard, setHideStartCard] = useState(() => readFlag(() => window.localStorage, hideCardKey(uid)));
+  const landing = useRef(page);
+  useEffect(() => { landing.current = page; }, [page]);
   const [confirmDelete, setConfirmDelete] = useState("");
   const busyRef = useRef(false);
   const generation = useRef(0);
@@ -71,6 +83,7 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
       const found = await readSharedSpaces(uid) as Space[];
       if (!alive.current || request !== generation.current) return false;
       setSpaces(found);
+      maybeLandOnStart(found);
       setSelected((current) => found.some((item) => item.id === current && item.role === "manager") ? current : found.find((item) => item.role === "manager")?.id ?? "");
       setUncertain(false);
       return true;
@@ -81,6 +94,14 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
     }
   }, [uid, verified]);
   useEffect(() => { void refresh(); }, [refresh]);
+  // Once per browser tab: someone new, with no learner space yet, who opens the app to
+  // the Dashboard starts at "Where to start" instead. (With a learner but no drives,
+  // the Dashboard shows the "Ideas for your next drive" card.)
+  function maybeLandOnStart(found: Space[]) {
+    if (landing.current !== "dashboard" || readFlag(() => window.sessionStorage, LANDED_KEY)) return;
+    writeFlag(() => window.sessionStorage, LANDED_KEY);
+    if (!found.length && alive.current) onNavigate("start");
+  }
   const refreshMembers = useCallback(async () => {
     const request = ++memberGeneration.current;
     setMembers([]); setMembersError(false);
@@ -155,13 +176,23 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
     <h3 className="sr-only">{sharedAccessDemo ? "Shared spaces · local emulator only" : "Shared spaces"}</h3>
     {!verified && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{sharedAccessDemo ? "Verify your email in the emulator to use this test." : "Verify your email under Account to add learners or accept invitations."}</p>}
     {status && <p role="status" className="mb-3 rounded-lg bg-[#E4EFF2] p-3 text-sm text-[#095969]">{status}</p>}
-    {page !== "shared" && page !== "community" && <div className="mb-3 flex items-center justify-end gap-2 text-xs" hidden={onDashboard && spaces.length > 0}><button type="button" disabled={busy || disabled || !verified} className={button} onClick={() => { setStatus(""); void refresh(); void refreshMembers(); void refreshInvitations(); }}>Refresh spaces</button><span className="text-sm">{spaces.length} {spaces.length === 1 ? "space" : "spaces"}</span></div>}
-    {spaces.length === 0 && page !== "shared" && page !== "community" && <p className="mt-3 text-sm">Add a learner in <button type="button" className="text-[#0C7A8D] underline" onClick={() => onNavigate("shared")}>People &amp; access</button> to get started.</p>}
+    {page !== "shared" && page !== "community" && page !== "start" && <div className="mb-3 flex items-center justify-end gap-2 text-xs" hidden={onDashboard && spaces.length > 0}><button type="button" disabled={busy || disabled || !verified} className={button} onClick={() => { setStatus(""); void refresh(); void refreshMembers(); void refreshInvitations(); }}>Refresh spaces</button><span className="text-sm">{spaces.length} {spaces.length === 1 ? "space" : "spaces"}</span></div>}
+    {spaces.length === 0 && page !== "shared" && page !== "community" && page !== "start" && <p className="mt-3 text-sm">Add a learner in <button type="button" className="text-[#0C7A8D] underline" onClick={() => onNavigate("shared")}>People &amp; access</button> to get started.</p>}
     <Suspense fallback={<p role="status">Loading…</p>}>
+    {page === "start" && <WhereToStart uid={uid} spaces={spaces.filter((space) => !space.deleting)} blocked={blocked} run={run} onNavigate={onNavigate} preferredSpace={dashboardSpace} onSelect={setDashboardSpace} onPlanSaved={refresh} onFindRoutes={(request) => { setCommunityRequest({ ...request, nonce: crypto.randomUUID() }); onNavigate("community"); }} />}
+    {onDashboard && spaces.length > 0 && !hideStartCard && (() => {
+      const stage = stageById((spaces.find((space) => space.id === dashboardSpace) ?? spaces[0])?.startPlan?.stage ?? "");
+      return <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-[#0C7A8D]/20 bg-[#F4FAFB] px-4 py-3" aria-label="Ideas for your next drive">
+        <Compass size={18} className="text-[#0C7A8D]" aria-hidden="true" />
+        <p className="min-w-0 flex-1 text-sm"><strong>Ideas for your next drive.</strong> <span className="text-muted-foreground">{stage ? `Next step from "${stage.summary.toLowerCase()}": ${stage.place.toLowerCase()}.` : "Pick a starting point to get suggestions and nearby routes."}</span></p>
+        <button type="button" className={ghostButton} onClick={() => onNavigate("start")}>Where to start</button>
+        <button type="button" className="rounded-md p-1 text-muted-foreground hover:bg-muted" aria-label="Hide these ideas" onClick={() => { writeFlag(() => window.localStorage, hideCardKey(uid)); setHideStartCard(true); }}><X size={15} aria-hidden="true" /></button>
+      </div>;
+    })()}
     {onDashboard && <SharedDashboard uid={uid} spaces={spaces} blocked={blocked} onNavigate={onNavigate} preferredSpace={dashboardSpace} onSelect={setDashboardSpace} onLogDrive={(spaceId, draft) => { setLogRequest({ spaceId, nonce: crypto.randomUUID(), draft }); onNavigate("logs"); }} />}
     {(page === "logs" || visited.has("logs")) && <div hidden={page !== "logs"}><SharedPractice uid={uid} spaces={spaces} blocked={blocked} run={run} createdRoute={createdRoute} logRequest={logRequest} visible={page === "logs"} routesVersion={routesVersion} onCreateRoute={(spaceId) => { onNavigate("routes"); setRouteRequest({ spaceId, nonce: crypto.randomUUID() }); }} /></div>}
     {(page === "routes" || visited.has("routes")) && <div hidden={page !== "routes"}><SharedRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} createRequest={routeRequest} activePage={page === "routes"} onDeleted={() => setRoutesVersion((value) => value + 1)} onCreated={(spaceId, routeId) => { setRoutesVersion((value) => value + 1); if (routeRequest?.spaceId === spaceId) { setCreatedRoute({ spaceId, routeId, nonce: crypto.randomUUID() }); setRouteRequest(null); onNavigate("logs"); } }} /></div>}
-    {(page === "community" || visited.has("community")) && <div hidden={page !== "community"}><CommunityRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} active={page === "community"} onSaved={() => setRoutesVersion((value) => value + 1)} /></div>}
+    {(page === "community" || visited.has("community")) && <div hidden={page !== "community"}><CommunityRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} active={page === "community"} request={communityRequest} onSaved={() => setRoutesVersion((value) => value + 1)} /></div>}
     </Suspense>
     {page === "shared" && <div className="space-y-5">
     {invite && <div className="rounded-2xl border border-[#0C7A8D]/30 bg-[#E4EFF2] p-5 text-sm text-[#095969]" role="region" aria-label="Invitation">

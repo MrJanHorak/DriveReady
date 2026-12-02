@@ -1,6 +1,6 @@
 # DriveReady project status
 
-Updated November 12, 2026. The pilot area is Augusta, Georgia; all data so far is fictional.
+Updated December 1, 2026. The pilot area is Augusta, Georgia; all data so far is fictional.
 
 ## Where things stand
 
@@ -24,6 +24,10 @@ DriveReady is deployed for development: the web app on Vercel (https://drive-rea
 | People & access | Figma-styled page (November 13): learner spaces, joining with a link, and a manage card per learner with people, invitation links (copy or share; the invitee reviews and joins in one tap), pending invitations, removal and space deletion. |
 | Shared service | Deployed (`server/main.mjs`): origin allow-list, rate limit, request logs that record no content. |
 | Code health | Unused Figma-export kit and about 50 unused dependencies removed; strict TypeScript check (`npm run typecheck`) passes. |
+| Where to start | New menu item (December 1). Supervisors answer how much the learner has driven and what to focus on; the answer is saved on the learner space so every member sees it (learners read only). Suggests three steps: setup, a next drive (place, length, skills, conditions, tips) and before/after habits, plus skills not yet practised from logged drives. "Find a community route" opens Community filtered to a suggested skill, easiest first, near the family if a location is set. New accounts with no learner land here once per tab; the Dashboard shows a dismissible "Ideas for your next drive" card. Product-written suggestions, labelled as not a plan or readiness check. |
+| Routes near me | Community has Anywhere / Near me with a 5–50 mile radius (December 1). The practice location (typed town or ZIP via Nominatim, or the browser's location) is rounded to about 1 km and kept only in the browser. Public routes now store a bounding-box centre; the query sends a latitude band and distances are computed in the browser. Routes shared before December 1 need `scripts/backfill-public-route-centers.mjs` run once to appear. |
+| Skills | Added Mirror and blind-spot checks, Speed control and Following distance (December 1). |
+| Moderator email alerts | Optional Resend emails on new reports, content-free, one per 15 minutes by default; off until `RESEND_API_KEY` is set (see OPERATIONS.md). |
 | State requirements | Sourced Georgia DDS overview; no eligibility calculation; no other states. |
 
 All suites pass as of this update: unit (`npm test`), type check, rules, service (`npm run test:shared`), browser (`npm run test:browser`), and the production build.
@@ -36,9 +40,17 @@ All suites pass as of this update: unit (`npm test`), type check, rules, service
 4. **Before real families:** privacy notice and in-app deletion done (November 13). Account deletion done (November 13). Routing and tile providers are now configurable (`VITE_ROUTING_URL`, `VITE_MAP_TILE_URL`, `VITE_MAP_TILE_ATTRIBUTION`). Remaining: a real privacy inbox to replace the placeholder, backups (plan and commands in [OPERATIONS.md](OPERATIONS.md)), choosing a routing and tile provider, invitation emails (links work today; sending them for you needs a mail provider), and independent security review ([SECURITY_REVIEW.md](SECURITY_REVIEW.md)).
 5. **Housekeeping:** choose a Railway plan before the trial ends. Optionally delete the retired `users/{uid}/learners` and `users/{uid}/drives` test records in the Firebase console.
 
+## Next steps (December 1, 2026)
+
+1. Run `scripts/backfill-public-route-centers.mjs --write` against the development project so existing community routes show up in near-me searches.
+2. Create the project mailbox, a Resend account and a domain; set the Resend variables on Railway and the privacy forwarding address in `src/app/contact.js`.
+3. Seed Augusta routes so near-me searches return results for pilot families.
+4. Backups stay off for now by decision (December 1); revisit before real family data.
+
 ## Known limits
 
 - Dashboard totals cover up to 1,000 drives per learner; the logs page loads 50 at a time.
 - Rate limiting is per service instance and in memory.
 - Public OSRM and OpenStreetMap services are for light testing only.
-- Moderators must open the Community page to see new reports (no alerts). Sorting and filtering apply to the routes loaded so far (24 at a time).
+- Moderator email alerts are optional and off until configured; otherwise moderators must open the Community page to see new reports.
+- Near-me search considers up to 200 routes in the latitude band and finds routes by their centre plus 25 km, so a very long route centred far away may be missed. The public Nominatim service is for light use only. Sorting and filtering apply to the routes loaded so far (24 at a time).

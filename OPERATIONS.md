@@ -41,7 +41,20 @@ Anything in these variables, API keys included, is visible in the browser. Use k
 
 New route and tip reports emit a structured service log event with `event` equal to `moderation_report_created` and `kind` equal to `route` or `tip`. It contains no report text, route ID, account ID, token, or location. Duplicate reports do not emit another event. This is an alert signal, not a durable queue: a process can stop after saving the report but before logging the event, and log delivery can fail. The moderator queue in the app remains the source of truth.
 
-Before a pilot, configure the host's log monitoring to alert the assigned moderators on this event, test delivery with a fictional report, and establish who checks the Community moderation queue and how often. Include a periodic manual queue check to catch missed events. Keep notifications free of report contents and identifying information; moderators should sign in to the app to review details. No alert destination is configured by this repository.
+Before a pilot, configure the host's log monitoring to alert the assigned moderators on this event, test delivery with a fictional report, and establish who checks the Community moderation queue and how often. Include a periodic manual queue check to catch missed events. Keep notifications free of report contents and identifying information; moderators should sign in to the app to review details.
+
+### Email alerts through Resend (December 1, 2026)
+
+The service can email moderators itself when a new report is saved. It's off until `RESEND_API_KEY` is set (see `service-variables.example`):
+
+1. Create a Resend account with the project's own address (not a personal one).
+2. Verify a domain you own in Resend (DNS records at your registrar). Until then, Resend's test sender can deliver only to the account owner's address.
+3. Create an API key with sending access only and set `RESEND_API_KEY`, `MODERATOR_ALERT_FROM` (an address on the verified domain) and optionally `MODERATOR_ALERT_TO` and `MODERATOR_ALERT_APP_URL` on Railway. Recipients default to `MODERATOR_EMAILS`.
+4. Restart the service; its start-up line says whether alerts are on. Report a fictional route and check the email arrives.
+
+Each email says only that a route or tip report is waiting, with a link to the app. At most one is sent per cooldown (15 minutes by default); later reports wait in the queue. Results are logged as `moderation_alert_sent`, `moderation_alert_failed` (with the HTTP status only) or `moderation_alert_skipped`. A failed email never affects the report. Keep the periodic manual queue check: email can be delayed or filtered.
+
+Resend's free plan allows 100 emails a day, counting received mail. For the privacy inbox, a forwarding alias from your domain to the project mailbox (for example Cloudflare Email Routing) is simpler than Resend's inbound webhooks.
 
 ## Backups
 

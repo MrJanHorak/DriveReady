@@ -58,3 +58,14 @@ test("moderator emails are optional, trimmed and lower-cased", () => {
   assert.deepEqual(loadConfig({ ...base, MODERATOR_EMAILS: " Owner@Example.test , team@example.test " }).moderatorEmails, ["owner@example.test", "team@example.test"]);
   assert.throws(() => loadConfig({ ...base, MODERATOR_EMAILS: "not-an-email" }), /MODERATOR_EMAILS/);
 });
+
+test("moderator email alerts are off by default and validated when a Resend key is set", () => {
+  const base = { FIREBASE_PROJECT_ID: "driveready-test", ALLOWED_ORIGINS: "https://app.example.test", MODERATOR_EMAILS: "mod@example.test" };
+  assert.equal(loadConfig(base).moderatorAlerts, null);
+  assert.throws(() => loadConfig({ ...base, RESEND_API_KEY: "re_x" }), /MODERATOR_ALERT_FROM/);
+  const alerts = loadConfig({ ...base, RESEND_API_KEY: "re_x", MODERATOR_ALERT_FROM: "DriveReady <alerts@example.test>", MODERATOR_ALERT_APP_URL: "https://app.example.test" }).moderatorAlerts;
+  assert.deepEqual(alerts, { apiKey: "re_x", from: "DriveReady <alerts@example.test>", to: ["mod@example.test"], appUrl: "https://app.example.test/", cooldownMs: 900000 });
+  assert.deepEqual(loadConfig({ ...base, RESEND_API_KEY: "re_x", MODERATOR_ALERT_FROM: "alerts@example.test", MODERATOR_ALERT_TO: "Team@Example.test", MODERATOR_ALERT_COOLDOWN_MINUTES: "5" }).moderatorAlerts.to, ["team@example.test"]);
+  assert.throws(() => loadConfig({ ...base, MODERATOR_EMAILS: "", RESEND_API_KEY: "re_x", MODERATOR_ALERT_FROM: "alerts@example.test" }), /MODERATOR_ALERT_TO/);
+  assert.throws(() => loadConfig({ ...base, RESEND_API_KEY: "re_x", MODERATOR_ALERT_FROM: "alerts@example.test", MODERATOR_ALERT_APP_URL: "http://app.example.test" }), /https/);
+});

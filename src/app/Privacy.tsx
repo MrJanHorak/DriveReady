@@ -2,11 +2,12 @@ import type { ReactNode } from "react";
 import { Card, heading, mono } from "./design";
 import { PRIVACY_CONTACT, privacyContactIsPlaceholder } from "./contact";
 import { routing, tiles } from "./mapProviders";
+import { geocoding } from "./practiceLocation";
 import { appCheck } from "./firebaseClient";
 
 // Plain-language privacy notice for the development preview. Keep it in step with
 // what the code and hosting actually do (see FIREBASE_SETUP.md and DEPLOYMENT.md).
-export const PRIVACY_UPDATED = "November 13, 2026";
+export const PRIVACY_UPDATED = "December 1, 2026";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="space-y-2">
@@ -29,8 +30,9 @@ export default function Privacy() {
           <li><strong>Your account:</strong> your email address and sign-in, handled by Google Firebase Authentication. DriveReady never sees your password.</li>
           <li><strong>Learner spaces:</strong> the learner name or nickname you enter, who belongs to the space and their role, and the email each person had when they joined.</li>
           <li><strong>Practice:</strong> drive dates, minutes, night minutes, skills and conditions, shared notes, the learner’s own reflections, routes (name, start and destination descriptions, and map points), whether a learner’s suggested route was approved and any reason given, who recorded or last edited a drive, and the supervisor reported as present.</li>
+          <li><strong>Starting point:</strong> the "Where to start" answers a supervisor saves for a learner (how much they've driven and what to focus on), and who saved them.</li>
           <li><strong>Invitations:</strong> the invitee’s email and role. Invitation codes are stored only in scrambled (hashed) form.</li>
-          <li><strong>On your device only:</strong> your sign-in session and a running drive timer are kept in this browser’s storage. A timer is cleared once its drive is saved or discarded. Start times you type into the drive form are used for the night-minutes suggestion and are not saved with the drive.</li>
+          <li><strong>On your device only:</strong> your sign-in session and a running drive timer are kept in this browser’s storage. A timer is cleared once its drive is saved or discarded. Start times you type into the drive form are used for the night-minutes suggestion and are not saved with the drive. Where you usually practise, if you give it, is rounded to about a kilometre and kept in this browser to find community routes nearby; it's never sent to DriveReady's service or saved with a learner's information. <em>Forget</em> removes it.</li>
         </ul>
       </Section>
 
@@ -53,6 +55,7 @@ export default function Privacy() {
           <li><strong>Railway</strong> runs DriveReady’s service, which checks permissions and saves changes. DriveReady’s own request logs record only the request path, result and timing.</li>
           <li><strong>Vercel</strong> serves the web app.</li>
           <li>{tiles.custom ? <><strong>The map image provider</strong> configured for this site</> : <><strong>OpenStreetMap</strong></>} provides the map images, so it sees the map area you view and your internet address.</li>
+          <li>{geocoding.custom ? <><strong>The place-search provider</strong> configured for this site</> : <><strong>OpenStreetMap Nominatim</strong></>} receives a town, city or ZIP code you type to find routes near you, along with your internet address. Using your current location instead sends nothing to it. Searching for nearby routes asks the database for a band of latitudes, not your location.</li>
           <li>{routing.custom ? <><strong>The road-routing provider</strong> configured for this site</> : <><strong>OSRM</strong> (a public routing demo)</>} receives the map points you choose when you select <em>Follow roads</em> or save a route.</li>
         </ul>
         <p>Hosting providers may keep their own technical access logs under their own terms. DriveReady has no advertising or analytics trackers. Printing or saving a practice log as PDF happens in your browser; nothing extra is sent.</p>

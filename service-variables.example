@@ -21,6 +21,15 @@ TRUST_PROXY=true
 # Who may review reported community routes (comma-separated, verified emails)
 # MODERATOR_EMAILS=driveready.team@example.com
 
+# Optional moderator email alerts through Resend (off unless RESEND_API_KEY is set).
+# The sender must be on a domain verified in Resend. Emails say only that a report is
+# waiting, at most one per cooldown. Recipients default to MODERATOR_EMAILS.
+# RESEND_API_KEY=
+# MODERATOR_ALERT_FROM=DriveReady <alerts@yourdomain.com>
+# MODERATOR_ALERT_TO=driveready.team@example.com
+# MODERATOR_ALERT_APP_URL=https://drive-ready-ivory.vercel.app
+# MODERATOR_ALERT_COOLDOWN_MINUTES=15
+
 # App Check for the shared service: off (default), monitor, or enforce.
 # Set monitor first and inspect logs before enforcing. Requires a registered web app.
 # APP_CHECK_MODE=monitor

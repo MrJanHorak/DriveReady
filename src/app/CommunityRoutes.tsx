@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentSnapshot } from "firebase/firestore";
 import { Bookmark, Car, Flag, Globe2, Map as MapIcon, RefreshCw, ShieldAlert, Star, Users } from "lucide-react";
-import { readPublicRoutes, readRouteTips, sharedAccessRequest } from "./sharedClient";
+import { readNearbyPublicRoutes, readPublicRoutes, readRouteTips, sharedAccessRequest } from "./sharedClient";
+import PracticeLocationPicker, { usePracticeLocation } from "./LocationPicker";
+import { RADIUS_MILES } from "./nearby";
 import { DIFFICULTY, communityRating } from "./communityStats";
 import RouteMap from "./RouteMap";
 import { decodeRoutePolyline } from "./routePolyline";
@@ -9,7 +11,8 @@ import { PRACTICE_SKILLS } from "./practiceData";
 import { Card, CardHeader, RouteSketch, SkillTag, dangerButton, ghostButton, heading, mono, primaryButton } from "./design";
 
 type Space = { id: string; learnerName: string; role: string };
-type PublicRoute = { id: string; name: string; description?: string; area: string; lengthKm?: number; line: string; practicedSkills?: string[]; practicedConditions?: string[]; saveCount?: number; practicedCount?: number; driveCount?: number; ratingCount?: number; starsTotal?: number; difficultyTotal?: number };
+type PublicRoute = { id: string; name: string; description?: string; area: string; lengthKm?: number; line: string; practicedSkills?: string[]; practicedConditions?: string[]; saveCount?: number; practicedCount?: number; driveCount?: number; ratingCount?: number; starsTotal?: number; difficultyTotal?: number; distanceMiles?: number };
+export type CommunityRequest = { skill?: string; sort?: string; nearby?: boolean; nonce: string };
 type Reported = { id: string; name: string; area: string; reportCount: number; reportRevision: number; tipReportRevision: number; moreReports?: boolean; moreTips?: boolean; reports: { reason: string; note: string; createdAt: number }[]; tips?: { id: string; text: string; reportCount: number }[] };
 type Tip = { id: string; text: string; updatedAt: number; reportCount: number };
 type MyReview = { canReview: boolean; rating: { stars: number; difficulty: number } | null; tip: string; tipId: string };
@@ -28,7 +31,13 @@ function DifficultyMeter({ value }: { value: number }) {
 const SORTS: [string, string][] = [["newest", "Newest"], ["rating", "Highest rated"], ["easiest", "Easiest first"], ["hardest", "Hardest first"], ["driven", "Most driven"]];
 
 // The public route library: practice routes other families shared in full.
-export default function CommunityRoutes({ uid, spaces, blocked, run, active, onSaved }: { uid: string; spaces: Space[]; blocked: boolean; run: (action: () => Promise<void>) => Promise<void>; active: boolean; onSaved: () => void }) {
+export default function CommunityRoutes({ uid, spaces, blocked, run, active, onSaved, request = null }: { uid: string; spaces: Space[]; blocked: boolean; run: (action: () => Promise<void>) => Promise<void>; active: boolean; onSaved: () => void; request?: CommunityRequest | null }) {
+  const location = usePracticeLocation(uid);
+  const [nearMode, setNearMode] = useState(false);
+  const [radius, setRadius] = useState(25);
+  const [choosingPlace, setChoosingPlace] = useState(false);
+  const [capped, setCapped] = useState(false);
+  const near = nearMode && !!location;
   const [routes, setRoutes] = useState<PublicRoute[]>([]);
   const [cursor, setCursor] = useState<DocumentSnapshot | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -60,14 +69,23 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
   const savable = spaces.filter((space) => ["manager", "supervisor"].includes(space.role));
   useEffect(() => { setTarget((current) => savable.some((space) => space.id === current) ? current : savable[0]?.id ?? ""); }, [spaces]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const requestId = useRef(0);
   const refresh = useCallback(async () => {
+    const current = ++requestId.current;
     setState("loading");
     try {
-      const result = await readPublicRoutes(uid);
-      if (!alive.current) return;
-      setRoutes(result.routes as PublicRoute[]); setCursor(result.cursor); setState("ready"); setLoadedAt(Date.now());
-    } catch { if (alive.current) setState("error"); }
-  }, [uid]);
+      if (near && location) {
+        const result = await readNearbyPublicRoutes(uid, location, radius);
+        if (!alive.current || current !== requestId.current) return;
+        setRoutes(result.routes as PublicRoute[]); setCursor(null); setCapped(result.capped);
+      } else {
+        const result = await readPublicRoutes(uid);
+        if (!alive.current || current !== requestId.current) return;
+        setRoutes(result.routes as PublicRoute[]); setCursor(result.cursor); setCapped(false);
+      }
+      setState("ready"); setLoadedAt(Date.now());
+    } catch { if (alive.current && current === requestId.current) setState("error"); }
+  }, [uid, near, location, radius]);
   const refreshReports = useCallback(async () => {
     setModerationState("loading");
     try {
@@ -80,9 +98,18 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
     } catch { if (alive.current) setModerationState("error"); }
   }, [uid]);
   // Load when the page is first opened, not at sign-in.
-  useEffect(() => { if (active && !loaded.current) { loaded.current = true; void refresh(); void refreshReports(); } }, [active, refresh, refreshReports]);
+  const lastLoad = useRef<typeof refresh | null>(null);
+  useEffect(() => { if (active && !loaded.current) { loaded.current = true; lastLoad.current = refresh; void refresh(); void refreshReports(); } }, [active, refresh, refreshReports]);
+  // Switching between near me and anywhere, or changing the place or radius, reloads.
+  useEffect(() => { if (loaded.current && lastLoad.current !== refresh) { lastLoad.current = refresh; void refresh(); } }, [refresh]);
+  // Arriving from "Where to start" with suggested filters.
+  useEffect(() => {
+    if (!request) return;
+    setSkill(request.skill ?? ""); setLevel(0); setSelectedId(""); setSort(SORTS.some(([key]) => key === request.sort) ? request.sort! : "newest");
+    if (request.nearby) { setNearMode(true); setChoosingPlace(false); }
+  }, [request]);
   async function loadMore() {
-    if (!cursor) return;
+    if (!cursor || near) return;
     try {
       const result = await readPublicRoutes(uid, cursor);
       if (!alive.current) return;
@@ -238,10 +265,19 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
         <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>Skill</span>
         {["", ...PRACTICE_SKILLS].map((item) => <button key={item || "all"} type="button" aria-pressed={skill === item} onClick={() => { setSkill(item); setSelectedId(""); }} className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${skill === item ? "border-[#0C7A8D] bg-[#0C7A8D] text-white" : "border-border bg-card text-muted-foreground hover:border-[#0C7A8D]/40 hover:text-foreground"}`} style={mono}>{item || "All"}</button>)}
       </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3" role="group" aria-label="Where">
+        <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>Where</span>
+        <button type="button" aria-pressed={!nearMode} onClick={() => { setNearMode(false); setChoosingPlace(false); setSelectedId(""); }} className={`rounded-md border px-2 py-0.5 text-xs font-medium ${!nearMode ? "border-[#0C7A8D] bg-[#0C7A8D] text-white" : "border-border bg-card text-muted-foreground hover:text-foreground"}`} style={mono}>Anywhere</button>
+        <button type="button" aria-pressed={nearMode} onClick={() => { setNearMode(true); setChoosingPlace(!location); setSelectedId(""); }} className={`rounded-md border px-2 py-0.5 text-xs font-medium ${nearMode ? "border-[#0C7A8D] bg-[#0C7A8D] text-white" : "border-border bg-card text-muted-foreground hover:text-foreground"}`} style={mono}>Near me</button>
+        {nearMode && location && <label className="text-xs text-muted-foreground">within <select aria-label="Distance" className="ml-1 rounded-md border border-border bg-background px-1.5 py-0.5 text-xs" value={radius} onChange={(event) => { setRadius(Number(event.target.value)); setSelectedId(""); }}>{RADIUS_MILES.map((miles) => <option key={miles} value={miles}>{miles} miles</option>)}</select></label>}
+        {nearMode && location && !choosingPlace && <span className="text-xs text-muted-foreground">of <strong className="text-foreground">{location.label}</strong> · <button type="button" className="text-[#0C7A8D] underline" onClick={() => setChoosingPlace(true)}>Change</button></span>}
+        {nearMode && (choosingPlace || !location) && <div className="mt-2 w-full"><PracticeLocationPicker uid={uid} onSaved={() => setChoosingPlace(false)} /></div>}
+      </div>
       <div className="flex flex-wrap items-end gap-3 border-t border-border px-5 py-3">
         <label className="text-xs font-medium text-muted-foreground">Community difficulty<select className={`${field} mt-1 w-44 py-1.5`} value={level} onChange={(event) => { setLevel(Number(event.target.value)); setSelectedId(""); }}><option value={0}>Any</option>{DIFFICULTY.map((item) => <option key={item.level} value={item.level}>{item.level} · {item.name}</option>)}</select></label>
         <label className="text-xs font-medium text-muted-foreground">Sort by<select className={`${field} mt-1 w-44 py-1.5`} value={sort} onChange={(event) => setSort(event.target.value)}>{SORTS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         {cursor && <p className="text-xs text-muted-foreground">Filters and sorting apply to loaded routes. Load more to include older routes.</p>}
+        {near && <p className="text-xs text-muted-foreground">{sort === "newest" ? "Nearest first." : "Routes at the same difficulty are listed nearest first."} {capped ? "Showing the closest of the first 200 routes in this area." : ""}</p>}
       </div>
     </Card>
     {message && <p role="status" className="rounded-lg bg-[#E4EFF2] p-3 text-[#095969]">{message}</p>}
@@ -250,12 +286,12 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
       <Card className="flex min-w-0 flex-col overflow-hidden">
         <CardHeader divided title="Shared routes" subtitle={state === "ready" ? `${shown.length}${cursor ? "+" : ""} ${shown.length === 1 ? "route" : "routes"}${skill ? ` with ${skill.toLowerCase()}` : ""}${level ? ` · ${DIFFICULTY[level - 1].name}` : ""}` : "Loading…"} />
         {state === "error" && <p role="status" className="p-5">Could not load community routes. Check your connection and refresh.</p>}
-        {state === "ready" && shown.length === 0 && <p className="p-5 text-muted-foreground">{routes.length ? "No shared routes match these filters yet." : "No routes have been shared yet. Managing supervisors can share an approved route from the Routes page."}</p>}
+        {state === "ready" && shown.length === 0 && <p className="p-5 text-muted-foreground">{near ? `No shared routes${routes.length ? " match these filters" : ""} within ${radius} miles of ${location?.label} yet. Try a wider distance, or draw your own route on the Routes page.` : routes.length ? "No shared routes match these filters yet." : "No routes have been shared yet. Managing supervisors can share an approved route from the Routes page."}</p>}
         <ul aria-label="Community route list" className="max-h-[560px] space-y-2 overflow-y-auto p-3">{shown.map((route) => {
           const isActive = route.id === selected?.id;
           return <li key={route.id}><button type="button" aria-pressed={isActive} onClick={() => { setSelectedId(route.id); setReporting(false); setMessage(""); }} className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-all duration-150 ${isActive ? "border-[#0C7A8D]/40 bg-[#F4FAFB] shadow-[inset_3px_0_0_#0C7A8D]" : "border-border hover:border-[#0C7A8D]/25 hover:bg-muted/40"}`}>
             <RouteSketch roadPolyline={route.line} width={72} height={52} label={`${route.name} route shape`} />
-            <span className="min-w-0 flex-1"><strong className="block break-words text-sm text-foreground" style={heading}>{route.name}</strong><span className="mt-0.5 block text-xs text-muted-foreground">{route.area}{route.lengthKm ? ` · ${route.lengthKm} km` : ""}</span>
+            <span className="min-w-0 flex-1"><strong className="block break-words text-sm text-foreground" style={heading}>{route.name}</strong><span className="mt-0.5 block text-xs text-muted-foreground">{route.area}{route.lengthKm ? ` · ${route.lengthKm} km` : ""}{route.distanceMiles !== undefined ? ` · ${route.distanceMiles === 0 ? "under 1 mile" : `${route.distanceMiles} mi`} away` : ""}</span>
               {(() => { const r = communityRating(route); return <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">{r.count ? <><span className="inline-flex items-center gap-1"><Stars value={r.stars} size={11} /><span className="font-semibold text-foreground">{r.stars.toFixed(1)}</span>({r.count})</span><span className="rounded-md border border-border bg-card px-1.5 py-px font-semibold text-foreground" style={mono}>{r.level?.name}</span></> : <span>Not rated yet</span>}<span>Driven {route.driveCount ?? 0}×</span></span>; })()}
               {route.practicedSkills?.length ? <span className="mt-1.5 flex flex-wrap gap-1">{route.practicedSkills.slice(0, 3).map((tag) => <SkillTag key={tag} label={tag} />)}</span> : null}</span>
           </button></li>;

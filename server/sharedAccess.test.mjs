@@ -573,7 +573,7 @@ test("managers publish approved routes without anything that identifies the fami
   assert.equal(created, true);
   assert.deepEqual(await publish(manager), { publicRouteId, created: false }, "publishing twice is harmless");
   const item = (await db.doc(`publicRoutes/${publicRouteId}`).get()).data();
-  assert.deepEqual(Object.keys(item).sort(), ["area", "description", "difficultyTotal", "driveCount", "lengthKm", "line", "name", "practicedConditions", "practicedCount", "practicedSkills", "publishedAt", "ratingCount", "reportCount", "saveCount", "starsTotal", "tipReportCount"]);
+  assert.deepEqual(Object.keys(item).sort(), ["area", "centerLat", "centerLng", "description", "difficultyTotal", "driveCount", "lengthKm", "line", "name", "practicedConditions", "practicedCount", "practicedSkills", "publishedAt", "ratingCount", "reportCount", "saveCount", "starsTotal", "tipReportCount"]);
   assert.equal(item.name, "Riverside practice loop");
   assert.deepEqual(item.practicedSkills, ["Turns"]);
   const original = decodeRoutePolyline(testRoadPolyline), shared = decodeRoutePolyline(item.line);
@@ -791,4 +791,27 @@ test("moderation reports when its bounded queue or details omit pending work", a
   await db.doc(route.path).update({ reportRevision: 1 });
   await assert.rejects(service.listRouteReportsPage({ idToken: mod.token, publicRouteId: route.id, offset: "20", expectedReportCount: "21", expectedReportRevision: "0" }), /Reports changed/);
   await assert.rejects(service.moderatePublicRoute({ idToken: mod.token, publicRouteId: route.id, action: "dismiss", expectedReportCount: "21", expectedReportRevision: "0" }), /Reports changed/);
+});
+
+test("the starting point is set by supervisors, read by every member and checked against the catalog", async () => {
+  const suffix = randomUUID();
+  const manager = await account(`manager-start-${suffix}`), adult = await account(`adult-start-${suffix}`), learner = await account(`learner-start-${suffix}`), outsider = await account(`outsider-start-${suffix}`);
+  const { spaceId } = await service.createSpace({ idToken: manager.token, learnerName: "Start learner" });
+  for (const [person, role] of [[adult, "supervisor"], [learner, "learner"]]) {
+    const invite = await service.createInvitation({ idToken: manager.token, spaceId, recipientEmail: person.email, role });
+    await service.acceptInvitation({ idToken: person.token, spaceId, token: invite.token });
+  }
+  await assert.rejects(service.setStartPlan({ idToken: learner.token, spaceId, stage: "lot" }), /Not authorized/);
+  await assert.rejects(service.setStartPlan({ idToken: outsider.token, spaceId, stage: "lot" }), /Not authorized/);
+  await assert.rejects(service.setStartPlan({ idToken: manager.token, spaceId, stage: "expert" }), /Invalid starting point/);
+  await assert.rejects(service.setStartPlan({ idToken: manager.token, spaceId, stage: "lot", focus: JSON.stringify(["Drifting"]) }), /Invalid starting point/);
+  assert.deepEqual(await service.setStartPlan({ idToken: manager.token, spaceId, stage: "lot", focus: JSON.stringify(["Rain", "Parking"]) }), { saved: true, cleared: false });
+  const learnerView = await getDocFromServer(doc(learner.db, "spaces", spaceId));
+  assert.equal(learnerView.data().startPlan.stage, "lot");
+  assert.deepEqual(learnerView.data().startPlan.focus, ["Parking", "Rain"]);
+  await service.setStartPlan({ idToken: adult.token, spaceId, stage: "quiet" });
+  const updated = (await db.collection("spaces").doc(spaceId).get()).data().startPlan;
+  assert.equal(updated.stage, "quiet"); assert.equal(updated.updatedByUid, adult.uid); assert.deepEqual(updated.focus, []);
+  assert.deepEqual(await service.setStartPlan({ idToken: manager.token, spaceId, stage: "" }), { saved: true, cleared: true });
+  assert.equal((await db.collection("spaces").doc(spaceId).get()).data().startPlan, undefined);
 });

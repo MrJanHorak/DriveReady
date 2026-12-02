@@ -5,6 +5,8 @@ import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import { decodeRoutePolyline, encodeRoutePolyline } from "../src/app/routePolyline.js";
 import { lineLengthM, samplePoints } from "../src/app/publicLine.js";
 import { PRACTICE_CONDITIONS, PRACTICE_SKILLS } from "../src/app/practiceData.js";
+import { START_STAGE_IDS, parseFocus } from "../src/app/startGuide.js";
+import { lineCenter } from "../src/app/nearby.js";
 
 const INVITATION_LIFETIME_MS = 48 * 60 * 60 * 1000;
 const RECENT_SIGN_IN_MS = 10 * 60 * 1000;
@@ -492,6 +494,23 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       return { saved: true };
     });
   }
+  // "Where to start": the learner's starting stage and what to focus on, kept on the
+  // space so every member sees the same suggestions. The managing supervisor and
+  // supervisors set it; learners read it. An empty stage and focus clears it.
+  async function setStartPlan({ idToken, spaceId, stage, focus }) {
+    const caller = await identity(idToken);
+    const focusList = parseFocus(focus);
+    if (typeof stage !== "string" || (stage !== "" && !START_STAGE_IDS.includes(stage)) || focusList === null) throw rejected("Invalid starting point.");
+    const { space, member } = refs(spaceId, caller.uid);
+    return db.runTransaction(async (tx) => {
+      const [spaceSnap, memberSnap] = await tx.getAll(space, member);
+      const actor = memberSnap.data();
+      if (!spaceSnap.exists || spaceSnap.data().status !== "active" || !memberSnap.exists || actor.active !== true || !["manager", "supervisor"].includes(actor.role) || (actor.role === "manager" && spaceSnap.data().managerUid !== caller.uid)) throw unauthorized();
+      if (!stage && !focusList.length) { tx.update(space, { startPlan: FieldValue.delete() }); return { saved: true, cleared: true }; }
+      tx.update(space, { startPlan: { stage, focus: focusList, updatedByUid: caller.uid, updatedAt: FieldValue.serverTimestamp() } });
+      return { saved: true, cleared: false };
+    });
+  }
   // ---- Public route library -------------------------------------------------
   // A published route is copied to publicRoutes/{id} with no learner name, space,
   // member or start/destination text. The complete line is included.
@@ -525,7 +544,9 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       if (!data.roadPolyline) throw rejected("Only a route that follows roads can be shared.");
       const line = samplePoints(decodeRoutePolyline(data.roadPolyline).map(({ lat, lng }) => ({ lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5 })), 1000);
       const publicRef = db.collection("publicRoutes").doc();
-      tx.create(publicRef, { name: name.trim(), description: description.trim(), area: area.trim(), practicedSkills: skills, practicedConditions: conditions, line: encodeRoutePolyline(line), lengthKm: Math.round(lineLengthM(line) / 100) / 10, reportCount: 0, saveCount: 0, practicedCount: 0, driveCount: 0, ratingCount: 0, starsTotal: 0, difficultyTotal: 0, tipReportCount: 0, publishedAt: FieldValue.serverTimestamp() });
+      // The bounding-box centre lets families search for routes near them.
+      const center = lineCenter(line);
+      tx.create(publicRef, { centerLat: center.lat, centerLng: center.lng, name: name.trim(), description: description.trim(), area: area.trim(), practicedSkills: skills, practicedConditions: conditions, line: encodeRoutePolyline(line), lengthKm: Math.round(lineLengthM(line) / 100) / 10, reportCount: 0, saveCount: 0, practicedCount: 0, driveCount: 0, ratingCount: 0, starsTotal: 0, difficultyTotal: 0, tipReportCount: 0, publishedAt: FieldValue.serverTimestamp() });
       tx.create(db.collection("publicRouteSources").doc(publicRef.id), { spaceId: space.id, routeId: route.id, publishedByUid: caller.uid, publishedAt: FieldValue.serverTimestamp() });
       // The family's own route remembers the skills too, so its drive form can suggest them.
       tx.update(route, { publicRouteId: publicRef.id, suggestedSkills: skills, suggestedConditions: conditions });
@@ -809,5 +830,5 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       return { reported: true };
     });
   }
-  return { createSpace, createInvitation, previewInvitation, acceptInvitation, cancelInvitation, listInvitations, cancelInvitationById, removeMember, createDrive, createRoute, editDrive, deleteDrive, deleteRoute, leaveSpace, deleteSpace, deleteAccount, reviewRoute, setReflection, publishRoute, unpublishRoute, reportPublicRoute, savePublicRoute, moderationStatus, listReportedRoutes, listRouteReportsPage, listReportedTipsPage, moderatePublicRoute, myRouteReview, rateRoute, setRouteTip, reportTip };
+  return { createSpace, createInvitation, previewInvitation, acceptInvitation, cancelInvitation, listInvitations, cancelInvitationById, removeMember, createDrive, createRoute, editDrive, deleteDrive, deleteRoute, leaveSpace, deleteSpace, deleteAccount, reviewRoute, setReflection, setStartPlan, publishRoute, unpublishRoute, reportPublicRoute, savePublicRoute, moderationStatus, listReportedRoutes, listRouteReportsPage, listReportedTipsPage, moderatePublicRoute, myRouteReview, rateRoute, setRouteTip, reportTip };
 }

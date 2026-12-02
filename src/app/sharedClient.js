@@ -1,4 +1,6 @@
-import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, startAfter } from "firebase/firestore";
+import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, startAfter, where } from "firebase/firestore";
+import { latitudeBand, nearbyRoutes } from "./nearby.js";
+import { decodeRoutePolyline } from "./routePolyline.js";
 import { auth, db, appCheck } from "./firebaseClient";
 import { getToken as getAppCheckToken } from "firebase/app-check";
 
@@ -28,7 +30,7 @@ export const sharedServiceMisconfigured = !sharedAccessDemo && !!import.meta.env
 export const sharedAccessEnabled = sharedAccessDemo || (!!hostedService && firebaseConfigured);
 
 const gateway = sharedAccessDemo ? (import.meta.env.VITE_SHARED_GATEWAY_PORT === "4176" ? "http://127.0.0.1:4176" : "http://127.0.0.1:4175") : hostedService;
-const paths = Object.freeze({ createSpace: "/v1/spaces", createInvitation: "/v1/invitations", previewInvitation: "/v1/invitations/preview", acceptInvitation: "/v1/invitations/accept", removeMember: "/v1/members/remove", listInvitations: "/v1/invitations/list", cancelInvitationById: "/v1/invitations/cancel-by-id", createDrive: "/v1/drives", editDrive: "/v1/drives/edit", createRoute: "/v1/routes", deleteRoute: "/v1/routes/delete", deleteDrive: "/v1/drives/delete", leaveSpace: "/v1/spaces/leave", deleteSpace: "/v1/spaces/delete", deleteAccount: "/v1/account/delete", reviewRoute: "/v1/routes/review", setReflection: "/v1/drives/reflection", publishRoute: "/v1/public/publish", unpublishRoute: "/v1/public/unpublish", reportPublicRoute: "/v1/public/report", savePublicRoute: "/v1/public/save", moderationStatus: "/v1/moderation/status", listReportedRoutes: "/v1/moderation/reports", listRouteReportsPage: "/v1/moderation/reports/page", listReportedTipsPage: "/v1/moderation/tips/page", moderatePublicRoute: "/v1/moderation/act", myRouteReview: "/v1/public/my-review", rateRoute: "/v1/public/rate", setRouteTip: "/v1/public/tip", reportTip: "/v1/public/report-tip" });
+const paths = Object.freeze({ createSpace: "/v1/spaces", createInvitation: "/v1/invitations", previewInvitation: "/v1/invitations/preview", acceptInvitation: "/v1/invitations/accept", removeMember: "/v1/members/remove", listInvitations: "/v1/invitations/list", cancelInvitationById: "/v1/invitations/cancel-by-id", createDrive: "/v1/drives", editDrive: "/v1/drives/edit", createRoute: "/v1/routes", deleteRoute: "/v1/routes/delete", deleteDrive: "/v1/drives/delete", leaveSpace: "/v1/spaces/leave", deleteSpace: "/v1/spaces/delete", deleteAccount: "/v1/account/delete", reviewRoute: "/v1/routes/review", setReflection: "/v1/drives/reflection", setStartPlan: "/v1/spaces/start-plan", publishRoute: "/v1/public/publish", unpublishRoute: "/v1/public/unpublish", reportPublicRoute: "/v1/public/report", savePublicRoute: "/v1/public/save", moderationStatus: "/v1/moderation/status", listReportedRoutes: "/v1/moderation/reports", listRouteReportsPage: "/v1/moderation/reports/page", listReportedTipsPage: "/v1/moderation/tips/page", moderatePublicRoute: "/v1/moderation/act", myRouteReview: "/v1/public/my-review", rateRoute: "/v1/public/rate", setRouteTip: "/v1/public/tip", reportTip: "/v1/public/report-tip" });
 
 function currentUser(uid) {
   if (!sharedAccessEnabled || !auth || !db || !auth.currentUser || auth.currentUser.uid !== uid) throw new Error("Shared spaces are unavailable.");
@@ -73,7 +75,8 @@ export async function readSharedSpaces(uid) {
         getDocFromServer(doc(db, "spaces", link.id, "members", uid)),
       ]);
       if (!space.exists() || !member.exists() || member.data().active !== true) return null;
-      return { id: link.id, learnerName: space.data().learnerName, role: member.data().role };
+      const plan = space.data().startPlan;
+      return { id: link.id, learnerName: space.data().learnerName, role: member.data().role, startPlan: plan && typeof plan.stage === "string" ? { stage: plan.stage, focus: Array.isArray(plan.focus) ? plan.focus : [] } : null };
     } catch (error) {
       if (error?.code === "permission-denied") return null;
       throw error;
@@ -128,6 +131,19 @@ export async function readPublicRoutes(uid, cursor = null) {
   currentUser(uid);
   const page = snapshot.docs.slice(0, 24);
   return { routes: page.map((item) => ({ id: item.id, ...item.data() })), cursor: snapshot.size > 24 ? page[page.length - 1] : null };
+}
+
+/** Public routes passing within radiusMiles of a location, nearest first (up to 200
+ * candidates). Only a band of latitudes is sent in the query; the location itself and
+ * the distances stay in the browser. Routes shared before November 2026 need their
+ * centre added (scripts/backfill-public-route-centers.mjs) before they show up here.
+ * @param {string} uid @param {{lat: number, lng: number}} origin @param {number} radiusMiles */
+export async function readNearbyPublicRoutes(uid, origin, radiusMiles) {
+  currentUser(uid);
+  const band = latitudeBand(origin, radiusMiles);
+  const snapshot = await getDocsFromServer(query(collection(db, "publicRoutes"), where("centerLat", ">=", Math.floor(band.min * 100) / 100), where("centerLat", "<=", Math.ceil(band.max * 100) / 100), orderBy("centerLat"), limit(200)));
+  currentUser(uid);
+  return { routes: nearbyRoutes(origin, radiusMiles, snapshot.docs.map((item) => ({ id: item.id, ...item.data() })), decodeRoutePolyline), capped: snapshot.size >= 200 };
 }
 
 /** Anonymous tips on a community route, newest first. Needs a verified account.
