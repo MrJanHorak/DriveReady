@@ -7,6 +7,7 @@ import { lineLengthM, samplePoints } from "../src/app/publicLine.js";
 import { PRACTICE_CONDITIONS, PRACTICE_SKILLS } from "../src/app/practiceData.js";
 import { START_STAGE_IDS, parseFocus } from "../src/app/startGuide.js";
 import { lineCenter } from "../src/app/nearby.js";
+import { STATE_CODES } from "../src/app/stateRules.js";
 
 const INVITATION_LIFETIME_MS = 48 * 60 * 60 * 1000;
 const RECENT_SIGN_IN_MS = 10 * 60 * 1000;
@@ -67,7 +68,9 @@ const REPORT_REASONS = ["unsafe", "private", "inaccurate", "inappropriate", "oth
 const oneLine = (value, min, max) => typeof value === "string" && value.trim().length >= min && value.length <= max && !/[\r\n\u2028\u2029\u0000-\u001f]/.test(value);
 
 // isModerator(email) decides who may review reported public routes (MODERATOR_EMAILS).
-export function createSharedAccessService({ db, auth, now = Date.now, isModerator = () => false }) {
+// sendInvitationEmail (optional) delivers an invitation link by email and resolves to
+// true or false; allowInvitationEmail(uid) limits how many each account can send.
+export function createSharedAccessService({ db, auth, now = Date.now, isModerator = () => false, sendInvitationEmail = null, allowInvitationEmail = () => true }) {
   async function identity(idToken) {
     try {
       if (typeof idToken !== "string" || !idToken) throw unauthorized();
@@ -85,21 +88,22 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
   };
   const isManager = (space, member) => space.exists && space.data().status === "active" && member.exists && member.data().active === true && member.data().role === "manager";
 
-  async function createSpace({ idToken, learnerName }) {
+  async function createSpace({ idToken, learnerName, practiceState = "GA" }) {
     const caller = await identity(idToken);
+    if (!STATE_CODES.includes(practiceState)) throw rejected("Choose the state where the learner will be licensed.");
     if (typeof learnerName !== "string" || !learnerName.trim() || learnerName.trim().length > 60 || /[\r\n\u2028\u2029]/.test(learnerName)) throw rejected("Enter a learner name of up to 60 characters on one line.");
     const space = db.collection("spaces").doc();
     const member = space.collection("members").doc(caller.uid);
     const link = db.collection("users").doc(caller.uid).collection("spaceLinks").doc(space.id);
     await db.runTransaction(async (tx) => {
-      tx.create(space, { learnerName: learnerName.trim(), status: "active", managerUid: caller.uid, learnerUid: null, invitationVersion: 0, createdAt: FieldValue.serverTimestamp() });
+      tx.create(space, { learnerName: learnerName.trim(), practiceState, status: "active", managerUid: caller.uid, learnerUid: null, invitationVersion: 0, createdAt: FieldValue.serverTimestamp() });
       tx.create(member, { role: "manager", active: true, emailAtJoining: caller.email, joinedAt: FieldValue.serverTimestamp() });
       tx.create(link, { spaceId: space.id });
     });
     return { spaceId: space.id };
   }
 
-  async function createInvitation({ idToken, spaceId, recipientEmail, role }) {
+  async function createInvitation({ idToken, spaceId, recipientEmail, role, sendEmail = "" }) {
     const caller = await identity(idToken);
     const email = emailKey(recipientEmail);
     if (!email || !["supervisor", "learner"].includes(role)) throw rejected("Enter a valid email and invitation role.");
@@ -107,13 +111,25 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
     const token = randomBytes(32).toString("base64url");
     const invite = space.collection("invitations").doc(invitationId(token));
     const expiresAt = now() + INVITATION_LIFETIME_MS;
-    await db.runTransaction(async (tx) => {
+    if (!["", "yes"].includes(sendEmail)) throw rejected("Invalid invitation details.");
+    const learnerName = await db.runTransaction(async (tx) => {
       const [spaceSnap, managerSnap] = await tx.getAll(space, member);
       if (!isManager(spaceSnap, managerSnap) || spaceSnap.data().managerUid !== caller.uid) throw unauthorized();
       tx.create(invite, { recipientEmail: email, invitationVersion: invitationVersion(spaceSnap.data()), role, managerUid: caller.uid, status: "pending", expiresAt, createdAt: FieldValue.serverTimestamp() });
+      return spaceSnap.data().learnerName;
     });
-    // The token is a secret. Delivery is intentionally not implemented.
-    return { spaceId: space.id, token, expiresAt };
+    // The token is a secret: it goes back to the manager and, when asked, only to the
+    // invited address. The invitation exists either way; the email is a convenience.
+    let emailed;
+    if (sendEmail === "yes") {
+      if (!sendInvitationEmail) emailed = "unavailable";
+      else if (!allowInvitationEmail(caller.uid)) emailed = "limited";
+      else {
+        try { emailed = (await sendInvitationEmail({ to: email, inviterEmail: caller.email, learnerName, role, spaceId: space.id, token })) === true ? "sent" : "failed"; }
+        catch { emailed = "failed"; }
+      }
+    }
+    return { spaceId: space.id, token, expiresAt, ...(emailed ? { emailed } : {}) };
   }
 
   async function validInvitation(tx, space, member, invite, caller) {
@@ -494,6 +510,21 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       return { saved: true };
     });
   }
+  // The state where the learner will be licensed sets the hours target and the
+  // requirements shown. Only the managing supervisor changes it.
+  async function setSpaceState({ idToken, spaceId, practiceState }) {
+    const caller = await identity(idToken);
+    if (!STATE_CODES.includes(practiceState)) throw rejected("Choose the state where the learner will be licensed.");
+    const { space, member } = refs(spaceId, caller.uid);
+    return db.runTransaction(async (tx) => {
+      const [spaceSnap, managerSnap] = await tx.getAll(space, member);
+      if (!isManager(spaceSnap, managerSnap) || spaceSnap.data().managerUid !== caller.uid) throw unauthorized();
+      if (spaceSnap.data().practiceState === practiceState) return { practiceState, updated: false };
+      tx.update(space, { practiceState });
+      return { practiceState, updated: true };
+    });
+  }
+
   // "Where to start": the learner's starting stage and what to focus on, kept on the
   // space so every member sees the same suggestions. The managing supervisor and
   // supervisors set it; learners read it. An empty stage and focus clears it.
@@ -830,5 +861,5 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       return { reported: true };
     });
   }
-  return { createSpace, createInvitation, previewInvitation, acceptInvitation, cancelInvitation, listInvitations, cancelInvitationById, removeMember, createDrive, createRoute, editDrive, deleteDrive, deleteRoute, leaveSpace, deleteSpace, deleteAccount, reviewRoute, setReflection, setStartPlan, publishRoute, unpublishRoute, reportPublicRoute, savePublicRoute, moderationStatus, listReportedRoutes, listRouteReportsPage, listReportedTipsPage, moderatePublicRoute, myRouteReview, rateRoute, setRouteTip, reportTip };
+  return { createSpace, createInvitation, previewInvitation, acceptInvitation, cancelInvitation, listInvitations, cancelInvitationById, removeMember, createDrive, createRoute, editDrive, deleteDrive, deleteRoute, leaveSpace, deleteSpace, deleteAccount, reviewRoute, setReflection, setStartPlan, setSpaceState, publishRoute, unpublishRoute, reportPublicRoute, savePublicRoute, moderationStatus, listReportedRoutes, listRouteReportsPage, listReportedTipsPage, moderatePublicRoute, myRouteReview, rateRoute, setRouteTip, reportTip };
 }

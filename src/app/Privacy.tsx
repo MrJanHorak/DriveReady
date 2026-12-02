@@ -28,7 +28,7 @@ export default function Privacy() {
       <Section title="What is stored">
         <ul className="list-disc space-y-1.5 pl-5">
           <li><strong>Your account:</strong> your email address and sign-in, handled by Google Firebase Authentication. DriveReady never sees your password.</li>
-          <li><strong>Learner spaces:</strong> the learner name or nickname you enter, who belongs to the space and their role, and the email each person had when they joined.</li>
+          <li><strong>Learner spaces:</strong> the state where the learner will be licensed, the learner name or nickname you enter, who belongs to the space and their role, and the email each person had when they joined.</li>
           <li><strong>Practice:</strong> drive dates, minutes, night minutes, skills and conditions, shared notes, the learner’s own reflections, routes (name, start and destination descriptions, and map points), whether a learner’s suggested route was approved and any reason given, who recorded or last edited a drive, and the supervisor reported as present.</li>
           <li><strong>Starting point:</strong> the "Where to start" answers a supervisor saves for a learner (how much they've driven and what to focus on), and who saved them.</li>
           <li><strong>Invitations:</strong> the invitee’s email and role. Invitation codes are stored only in scrambled (hashed) form.</li>
@@ -54,6 +54,7 @@ export default function Privacy() {
           {appCheck && <li><strong>Google reCAPTCHA Enterprise</strong> helps protect this service from automated abuse and processes information about your browser and interactions.</li>}
           <li><strong>Railway</strong> runs DriveReady’s service, which checks permissions and saves changes. DriveReady’s own request logs record only the request path, result and timing.</li>
           <li><strong>Vercel</strong> serves the web app.</li>
+          <li><strong>Resend</strong>, if email is turned on for this service, delivers invitation emails (the invitee’s address, the learner’s name, the inviter’s email and the link) and moderator alerts.</li>
           <li>{tiles.custom ? <><strong>The map image provider</strong> configured for this site</> : <><strong>OpenStreetMap</strong></>} provides the map images, so it sees the map area you view and your internet address.</li>
           <li>{geocoding.custom ? <><strong>The place-search provider</strong> configured for this site</> : <><strong>OpenStreetMap Nominatim</strong></>} receives a town, city or ZIP code you type to find routes near you, along with your internet address. Using your current location instead sends nothing to it. Searching for nearby routes asks the database for a band of latitudes, not your location.</li>
           <li>{routing.custom ? <><strong>The road-routing provider</strong> configured for this site</> : <><strong>OSRM</strong> (a public routing demo)</>} receives the map points you choose when you select <em>Follow roads</em> or save a route.</li>

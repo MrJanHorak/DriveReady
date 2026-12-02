@@ -1,0 +1,62 @@
+[
+  {
+    "slug": "grovetown-quiet-streets",
+    "name": "Grovetown quiet streets",
+    "area": "Grovetown",
+    "description": "Draft: a short drive between a city park and city hall on local streets. Check the line on the preview.",
+    "practicedSkills": ["Starting and stopping", "Turns", "Speed control"],
+    "practicedConditions": ["Residential roads", "Light traffic"],
+    "stops": ["Patriots Park, Grovetown, GA", "Grovetown City Hall, Grovetown, GA"],
+    "reviewed": false
+  },
+  {
+    "slug": "north-augusta-riverside",
+    "name": "North Augusta riverside to Riverview Park",
+    "area": "North Augusta, SC",
+    "description": "Draft: local streets from the riverfront ballpark area to Riverview Park. Check the line on the preview.",
+    "practicedSkills": ["Turns", "Intersections"],
+    "practicedConditions": ["Residential roads", "Light traffic"],
+    "stops": ["SRP Park, North Augusta, SC", "Riverview Park Activities Center, North Augusta, SC"],
+    "reviewed": false
+  },
+  {
+    "slug": "evans-towne-center-to-riverside-park",
+    "name": "Evans Towne Center to Riverside Park",
+    "area": "Evans",
+    "description": "Draft: suburban roads with signals between two Columbia County parks. Check the line on the preview.",
+    "practicedSkills": ["Turns", "Intersections", "Lane changes"],
+    "practicedConditions": ["Residential roads", "City traffic"],
+    "stops": ["Evans Towne Center Park, Evans, GA", "Riverside Park, Evans, GA"],
+    "reviewed": false
+  },
+  {
+    "slug": "downtown-augusta-loop",
+    "name": "Downtown Augusta signals and parking",
+    "area": "Downtown Augusta",
+    "description": "Draft: a short downtown drive with traffic signals and on-street parking. Best outside busy times. Check the line on the preview.",
+    "practicedSkills": ["Intersections", "Parking", "Speed control"],
+    "practicedConditions": ["City traffic"],
+    "stops": ["Augusta Common, Augusta, GA", "Augusta Museum of History, Augusta, GA", "Augusta Municipal Building, Augusta, GA"],
+    "reviewed": false
+  },
+  {
+    "slug": "lake-olmstead-to-savannah-rapids",
+    "name": "Lake Olmstead to Savannah Rapids",
+    "area": "Augusta and Martinez",
+    "description": "Draft: multi-lane roads between two parks along the canal and river. Check the line on the preview.",
+    "practicedSkills": ["Lane changes", "Following distance", "Speed control"],
+    "practicedConditions": ["City traffic"],
+    "stops": ["Lake Olmstead Park, Augusta, GA", "Savannah Rapids Park, Martinez, GA"],
+    "reviewed": false
+  },
+  {
+    "slug": "augusta-mall-to-airport",
+    "name": "Augusta Mall to the airport",
+    "area": "Augusta",
+    "description": "Draft: likely uses the Bobby Jones Expressway for merging practice. Check the line on the preview; it should use the expressway.",
+    "practicedSkills": ["Highway merging", "Lane changes", "Following distance"],
+    "practicedConditions": ["Highway"],
+    "stops": ["Augusta Mall, Augusta, GA", "Augusta Regional Airport, Augusta, GA"],
+    "reviewed": false
+  }
+]

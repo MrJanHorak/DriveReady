@@ -5,14 +5,13 @@ import DriveTimer, { type TimerDraft } from "./DriveTimer";
 import { PRACTICE_CONDITIONS, PRACTICE_SKILLS } from "./practiceData";
 import type { RoutePoint } from "./RouteMap";
 import { routeStatus } from "./routeStatus";
+import { ruleFor } from "./stateRules";
 import { Badge, Card, CardHeader, ProgressBar, ProgressRing, RouteSketch, SkillTag, ghostButton, heading, mono, primaryButton } from "./design";
 
-type Space = { id: string; learnerName: string; role: string };
+type Space = { id: string; learnerName: string; role: string; practiceState?: string };
 type Drive = { id: string; date: string; minutes: number; nightMinutes: number; routeId?: string; routeSnapshot?: { name: string }; practicedSkills?: string[]; practicedConditions?: string[] };
 type Route = { id: string; name: string; start: string; destination: string; geometry?: RoutePoint[]; roadPolyline?: string; status?: string };
 
-// Georgia DDS describes 40 supervised hours, including 6 at night (see State Requirements).
-const TARGET_HOURS = 40, TARGET_NIGHT_HOURS = 6;
 const MAX_PAGES = 20;
 
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("") || "?";
@@ -81,7 +80,9 @@ export default function SharedDashboard({ uid, spaces, blocked, onNavigate, onLo
     return use;
   }, [drives]);
   const nextSkill = coverage.skills.find((item) => item.count === 0)?.label;
-  const hoursLeft = Math.max(TARGET_HOURS - totals.total, 0);
+  // The target comes from the learner's licensing state; uncovered states get none.
+  const rule = ruleFor(space?.practiceState);
+  const hoursLeft = rule ? Math.max(rule.hours - totals.total, 0) : 0;
 
   if (!spaces.length) return null;
   return <div className="space-y-5" aria-label="Practice dashboard">
@@ -116,18 +117,20 @@ export default function SharedDashboard({ uid, spaces, blocked, onNavigate, onLo
       <Card className="flex flex-col gap-5 p-5" aria-label="Hours progress">
         <div className="flex items-start justify-between gap-2">
           <div><h2 className="text-base font-bold" style={heading}>Hours progress</h2><p className="mt-0.5 text-xs text-muted-foreground">Supervised driving logged</p></div>
-          {state === "ready" && <Badge>{hoursLeft > 0 ? <><AlertCircle size={9} aria-hidden="true" /> {hours(hoursLeft * 60)} hrs left</> : <><CheckCircle2 size={9} aria-hidden="true" /> 40 hrs logged</>}</Badge>}
+          {state === "ready" && rule && <Badge>{hoursLeft > 0 ? <><AlertCircle size={9} aria-hidden="true" /> {hours(hoursLeft * 60)} hrs left</> : <><CheckCircle2 size={9} aria-hidden="true" /> {rule.hours} hrs logged</>}</Badge>}
         </div>
         <div className="flex flex-col gap-5 md:flex-row md:items-center md:gap-10 xl:flex-col xl:items-stretch xl:gap-5">
-        <div className="flex justify-center"><ProgressRing value={totals.total} max={TARGET_HOURS} /></div>
+        {rule ? <>
+        <div className="flex justify-center"><ProgressRing value={totals.total} max={rule.hours} /></div>
         <div className="space-y-4 md:flex-1">
-          <ProgressBar label="Day driving" value={totals.day} max={TARGET_HOURS - TARGET_NIGHT_HOURS} colour="#0C7A8D" />
-          <ProgressBar label="Night driving" value={totals.night} max={TARGET_NIGHT_HOURS} colour="#12B5C9" />
+          <ProgressBar label="Day driving" value={totals.day} max={rule.hours - rule.nightHours} colour="#0C7A8D" />
+          <ProgressBar label="Night driving" value={totals.night} max={rule.nightHours} colour="#12B5C9" />
         </div>
+        </> : <div className="grid grid-cols-3 gap-3 text-center" aria-label="Hours logged">{[["Total", totals.total], ["Day", totals.day], ["Night", totals.night]].map(([label, value]) => <div key={label as string} className="rounded-xl border border-border p-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>{label}</p><p className="text-xl font-bold text-[#0C7A8D]" style={heading}>{value}</p><p className="text-[11px] text-muted-foreground">hrs</p></div>)}</div>}
         </div>
         <div className="flex items-start gap-2 border-t border-border pt-3">
           <CheckCircle2 size={13} className="mt-0.5 flex-shrink-0 text-[#0C7A8D]" aria-hidden="true" />
-          <span className="text-[11px] leading-snug text-muted-foreground"><span className="font-semibold text-foreground">Georgia</span> — DDS describes 40 hours including 6 at night. A personal record, not certification. <button type="button" className="text-[11px] text-[#0C7A8D] underline" onClick={() => onNavigate("requirements")}>Details</button></span>
+          <span className="text-[11px] leading-snug text-muted-foreground">{rule ? <><span className="font-semibold text-foreground">{rule.name}</span> — {rule.agency} describes {rule.hours} hours including {rule.nightHours} at night.</> : <>This learner’s state isn’t covered yet, so there’s no target. Check your state’s licensing agency.</>} A personal record, not certification. <button type="button" className="text-[11px] text-[#0C7A8D] underline" onClick={() => onNavigate("requirements")}>Details</button></span>
         </div>
       </Card>
 

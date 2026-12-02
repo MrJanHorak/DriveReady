@@ -53,6 +53,7 @@ test("manager, invited supervisor and learner can join only the intended space",
     async function makeInvite(email, role) {
       await manager.getByLabel("Invitee email").fill(email);
       await manager.getByRole("combobox", { name: "Invitee role" }).selectOption(role);
+      await manager.getByLabel("Email the link to them from DriveReady").uncheck();
       await manager.getByRole("button", { name: "Create invitation link" }).click();
       await expect(manager.getByText("Invitation link created.")).toBeVisible();
       const link = await manager.getByLabel("Link to send").inputValue();

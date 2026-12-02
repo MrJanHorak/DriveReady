@@ -7,6 +7,7 @@ const CommunityRoutes = lazy(() => import("./CommunityRoutes"));
 const WhereToStart = lazy(() => import("./WhereToStart"));
 import type { CommunityRequest } from "./CommunityRoutes";
 import { stageById } from "./startGuide";
+import { STATE_CHOICES, ruleFor, spaceState } from "./stateRules";
 import { Compass, X } from "lucide-react";
 import type { TimerDraft } from "./DriveTimer";
 import { Copy, Link2, Plus, RefreshCw, Share2 } from "lucide-react";
@@ -14,7 +15,7 @@ import { Badge, Card, CardHeader, dangerButton, ghostButton, heading, mono, prim
 import { inviteLink, parseInvite, savePendingInvite } from "./inviteLink";
 import { usePendingInvite } from "./usePendingInvite";
 
-type Space = { id: string; learnerName: string; role: string; deleting?: boolean; startPlan?: { stage: string; focus: string[] } | null };
+type Space = { id: string; learnerName: string; role: string; deleting?: boolean; practiceState?: string; startPlan?: { stage: string; focus: string[] } | null };
 const LANDED_KEY = "driveready.landed.v1";
 const hideCardKey = (uid: string) => `driveready.hideStartCard.v1.${uid}`;
 const readFlag = (store: () => Storage, key: string) => { try { return store().getItem(key) === "1"; } catch { return false; } };
@@ -47,9 +48,12 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
   const [invitationsLoading, setInvitationsLoading] = useState(false);
   const [cancelling, setCancelling] = useState<Invitation | null>(null);
   const [learnerName, setLearnerName] = useState("");
+  const [newState, setNewState] = useState("GA");
+  const [stateChoice, setStateChoice] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("supervisor");
-  const [issued, setIssued] = useState<{ link: string; email: string; role: string; learnerName: string; expiresAt: number } | null>(null);
+  const [issued, setIssued] = useState<{ link: string; email: string; role: string; learnerName: string; expiresAt: number; emailed?: string } | null>(null);
+  const [emailInvite, setEmailInvite] = useState(true);
   const [joinLink, setJoinLink] = useState("");
   const [joinError, setJoinError] = useState("");
   const invite = usePendingInvite();
@@ -75,7 +79,7 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
   const invitationLoading = useRef(false);
   const alive = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; generation.current += 1; memberGeneration.current += 1; invitationGeneration.current += 1; onBusyChange(false); }; }, [onBusyChange]);
-  useEffect(() => { setIssued(null); setRemoving(null); setCancelling(null); setConfirmDelete(""); }, [selected]);
+  useEffect(() => { setIssued(null); setRemoving(null); setCancelling(null); setConfirmDelete(""); setStateChoice(""); }, [selected]);
   const refresh = useCallback(async () => {
     const request = ++generation.current;
     if (!verified) { setSpaces([]); setSelected(""); return false; }
@@ -210,8 +214,9 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
           <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{space.learnerName}<span className="sr-only"> · </span></p><p className="mt-0.5"><RoleBadge role={space.role} /></p></div>
           {space.role !== "manager" && <button type="button" className={dangerButton} disabled={blocked} onClick={() => { if (!window.confirm(`Leave ${space.learnerName}’s space? You will lose access to their routes and practice history. The managing supervisor can invite you again.`)) return; void run(async () => { await sharedAccessRequest(uid, "leaveSpace", { spaceId: space.id }); await refresh(); if (alive.current) setStatus(`You left ${space.learnerName}’s space.`); }); }}>Leave space</button>}
         </li>)}</ul> : <p className="px-5 py-4 text-sm text-muted-foreground">No learner spaces yet. Add a learner below, or join one with an invitation link.</p>}
-        <form className="flex flex-wrap items-end gap-2 border-t border-border px-5 py-4" onSubmit={(event) => { event.preventDefault(); void run(async () => { await sharedAccessRequest(uid, "createSpace", { learnerName: learnerName.trim() }); setLearnerName(""); const loaded = await refresh(); setStatus(loaded ? "Learner space created." : "Learner space created, but the list could not refresh."); }); }}>
+        <form className="flex flex-wrap items-end gap-2 border-t border-border px-5 py-4" onSubmit={(event) => { event.preventDefault(); void run(async () => { await sharedAccessRequest(uid, "createSpace", { learnerName: learnerName.trim(), practiceState: newState }); setLearnerName(""); const loaded = await refresh(); setStatus(loaded ? "Learner space created." : "Learner space created, but the list could not refresh."); }); }}>
           <label className="min-w-0 basis-full text-sm font-medium sm:basis-0 sm:flex-1">Learner name for shared space<input className={`${field} mt-1`} value={learnerName} maxLength={60} required disabled={blocked} placeholder="A name or nickname" onChange={(event) => setLearnerName(event.target.value)} /></label>
+          <label className="text-sm font-medium">Licensed in<select className={`${field} mt-1`} value={newState} disabled={blocked} onChange={(event) => setNewState(event.target.value)}>{STATE_CHOICES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
           <button className={primaryButton} disabled={blocked}><Plus size={15} aria-hidden="true" />Create shared space</button>
         </form>
       </Card>
@@ -223,7 +228,7 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
           <button className={ghostButton} disabled={blocked}>Review invitation</button>
         </form>
         {joinError && <p role="status" className="px-5 pb-4 text-sm text-red-800">{joinError}</p>}
-        <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">Invitations aren’t emailed: the managing supervisor creates a link and sends it to you. Use fictional data in this preview.</p>
+        <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">The managing supervisor creates a one-time link and either has DriveReady email it to you or sends it themselves. Use fictional data in this preview.</p>
       </Card>
     </div>
 
@@ -232,6 +237,14 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
         <div className="min-w-0"><h2 className="text-base font-bold" style={heading}>Manage {current?.learnerName ?? "a learner"}</h2><p className="mt-0.5 text-xs text-muted-foreground">People with access, invitations and pending links for this learner</p></div>
         <label className={`text-sm font-medium ${managed.length === 1 ? "sr-only" : ""}`}>Learner space<select className={`${field} mt-1 sm:w-56`} value={selected} disabled={blocked} onChange={(event) => { setSelected(event.target.value); setIssued(null); }}>{managed.map((space) => <option value={space.id} key={space.id}>{space.learnerName}</option>)}</select></label>
       </div>
+      {current && (() => {
+        const saved = spaceState(current.practiceState), choice = stateChoice || saved, rule = ruleFor(choice);
+        return <form className="flex flex-wrap items-end gap-2 border-b border-border px-5 py-3" aria-label="Licensing state" onSubmit={(event) => { event.preventDefault(); if (choice === saved) return; const name = current.learnerName; void run(async () => { await sharedAccessRequest(uid, "setSpaceState", { spaceId: current.id, practiceState: choice }); setStateChoice(""); await refresh(); if (alive.current) setStatus(`${name}’s licensing state was updated.`); }); }}>
+          <label className="text-sm font-medium">State where {current.learnerName} will be licensed<select className={`${field} mt-1 sm:w-56`} value={choice} disabled={blocked} onChange={(event) => setStateChoice(event.target.value)}>{STATE_CHOICES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
+          {choice !== saved && <button className={primaryButton} disabled={blocked}>Save state</button>}
+          <p className="basis-full text-xs text-muted-foreground">{rule ? `Sets the hours target everyone sees: ${rule.hours} hours, ${rule.nightHours} ${rule.nightLabel}, as ${rule.agency} describes.` : "DriveReady doesn’t cover this state’s requirements yet, so hours are shown without a target."}</p>
+        </form>;
+      })()}
       <div className="grid grid-cols-1 lg:grid-cols-2 lg:divide-x lg:divide-border">
         <div className="min-w-0 px-5 py-4">
           <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold" style={heading}>People with access</h3><button type="button" className={ghostButton} disabled={busy || disabled || !verified} onClick={() => void refreshMembers()}>Refresh people</button></div>
@@ -248,13 +261,18 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
         <div className="min-w-0 border-t border-border px-5 py-4 lg:border-t-0">
           <h3 className="text-sm font-bold" style={heading}>Invite someone</h3>
           <p className="mt-1 text-xs text-muted-foreground">Creates a one-time link for one email address. It expires after 48 hours.</p>
-          <form className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]" onSubmit={(event) => { event.preventDefault(); setIssued(null); void run(async () => { const recipient = email.trim(), learner = current?.learnerName ?? ""; const result = await sharedAccessRequest(uid, "createInvitation", { spaceId: selected, recipientEmail: recipient, role }); setIssued({ link: inviteLink(window.location.href, result.spaceId, result.token), email: recipient, role, learnerName: learner, expiresAt: result.expiresAt }); setEmail(""); await refreshInvitations(); setStatus("Invitation link created."); }); }}>
+          <form className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]" onSubmit={(event) => { event.preventDefault(); setIssued(null); void run(async () => { const recipient = email.trim(), learner = current?.learnerName ?? ""; const result = await sharedAccessRequest(uid, "createInvitation", { spaceId: selected, recipientEmail: recipient, role, ...(emailInvite ? { sendEmail: "yes" } : {}) }); setIssued({ link: inviteLink(window.location.href, result.spaceId, result.token), email: recipient, role, learnerName: learner, expiresAt: result.expiresAt, emailed: result.emailed }); setEmail(""); await refreshInvitations(); setStatus(result.emailed === "sent" ? `Invitation emailed to ${recipient}.` : "Invitation link created."); }); }}>
             <label className="text-sm font-medium">Invitee email<input className={`${field} mt-1`} value={email} type="email" required disabled={blocked} placeholder="name@example.com" onChange={(event) => { setEmail(event.target.value); setIssued(null); }} /></label>
             <label className="text-sm font-medium">Invitee role<select className={`${field} mt-1`} value={role} disabled={blocked} onChange={(event) => { setRole(event.target.value); setIssued(null); }}><option value="supervisor">Supervisor</option><option value="learner">Learner</option></select></label>
-            <div className="sm:col-span-2"><button className={primaryButton} disabled={blocked || !selected}><Link2 size={15} aria-hidden="true" />Create invitation link</button></div>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" className="accent-[#0C7A8D]" checked={emailInvite} disabled={blocked} onChange={(event) => setEmailInvite(event.target.checked)} />Email the link to them from DriveReady</label>
+            <div className="sm:col-span-2"><button className={primaryButton} disabled={blocked || !selected}><Link2 size={15} aria-hidden="true" />{emailInvite ? "Send invitation" : "Create invitation link"}</button></div>
           </form>
           {issued && <div className="mt-3 space-y-2 rounded-xl border border-[#0C7A8D]/30 bg-[#E4EFF2] p-4 text-sm text-[#095969]" role="region" aria-label="New invitation link">
-            <p><strong>Send this link to {issued.email}</strong> yourself, by text, chat or email. It joins {issued.learnerName}’s space as a {issued.role}, works once, only for that email address, and expires {new Date(issued.expiresAt).toLocaleString()}. It can’t be shown again.</p>
+            {issued.emailed === "sent" ? <p><strong>We emailed this link to {issued.email}.</strong> If it doesn’t arrive (check spam), copy or share it yourself.</p> : null}
+            {issued.emailed === "failed" ? <p className="text-amber-900"><strong>The email couldn’t be sent.</strong> Copy or share the link with {issued.email} yourself instead.</p> : null}
+            {issued.emailed === "unavailable" ? <p className="text-amber-900"><strong>Email isn’t set up on this service yet.</strong> Copy or share the link with {issued.email} yourself.</p> : null}
+            {issued.emailed === "limited" ? <p className="text-amber-900"><strong>You’ve sent a lot of invitation emails today,</strong> so this one wasn’t emailed. Copy or share the link with {issued.email} yourself.</p> : null}
+            <p>{issued.emailed === "sent" ? <>The link</> : <><strong>Send this link to {issued.email}</strong> yourself, by text, chat or email. It</>} joins {issued.learnerName}’s space as a {issued.role}, works once, only for that email address, and expires {new Date(issued.expiresAt).toLocaleString()}. It can’t be shown again.</p>
             <label className="block font-medium">Link to send<input className={`${field} mt-1 bg-card text-xs`} style={mono} value={issued.link} readOnly onFocus={(event) => event.target.select()} /></label>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={primaryButton} onClick={async () => { try { await navigator.clipboard.writeText(issued.link); setStatus("Link copied."); } catch { setStatus("Couldn’t copy automatically. Select the link and copy it."); } }}><Copy size={15} aria-hidden="true" />Copy link</button>

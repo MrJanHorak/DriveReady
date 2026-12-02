@@ -1,6 +1,7 @@
 import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, startAfter, where } from "firebase/firestore";
 import { latitudeBand, nearbyRoutes } from "./nearby.js";
 import { decodeRoutePolyline } from "./routePolyline.js";
+import { spaceState } from "./stateRules.js";
 import { auth, db, appCheck } from "./firebaseClient";
 import { getToken as getAppCheckToken } from "firebase/app-check";
 
@@ -30,7 +31,7 @@ export const sharedServiceMisconfigured = !sharedAccessDemo && !!import.meta.env
 export const sharedAccessEnabled = sharedAccessDemo || (!!hostedService && firebaseConfigured);
 
 const gateway = sharedAccessDemo ? (import.meta.env.VITE_SHARED_GATEWAY_PORT === "4176" ? "http://127.0.0.1:4176" : "http://127.0.0.1:4175") : hostedService;
-const paths = Object.freeze({ createSpace: "/v1/spaces", createInvitation: "/v1/invitations", previewInvitation: "/v1/invitations/preview", acceptInvitation: "/v1/invitations/accept", removeMember: "/v1/members/remove", listInvitations: "/v1/invitations/list", cancelInvitationById: "/v1/invitations/cancel-by-id", createDrive: "/v1/drives", editDrive: "/v1/drives/edit", createRoute: "/v1/routes", deleteRoute: "/v1/routes/delete", deleteDrive: "/v1/drives/delete", leaveSpace: "/v1/spaces/leave", deleteSpace: "/v1/spaces/delete", deleteAccount: "/v1/account/delete", reviewRoute: "/v1/routes/review", setReflection: "/v1/drives/reflection", setStartPlan: "/v1/spaces/start-plan", publishRoute: "/v1/public/publish", unpublishRoute: "/v1/public/unpublish", reportPublicRoute: "/v1/public/report", savePublicRoute: "/v1/public/save", moderationStatus: "/v1/moderation/status", listReportedRoutes: "/v1/moderation/reports", listRouteReportsPage: "/v1/moderation/reports/page", listReportedTipsPage: "/v1/moderation/tips/page", moderatePublicRoute: "/v1/moderation/act", myRouteReview: "/v1/public/my-review", rateRoute: "/v1/public/rate", setRouteTip: "/v1/public/tip", reportTip: "/v1/public/report-tip" });
+const paths = Object.freeze({ createSpace: "/v1/spaces", createInvitation: "/v1/invitations", previewInvitation: "/v1/invitations/preview", acceptInvitation: "/v1/invitations/accept", removeMember: "/v1/members/remove", listInvitations: "/v1/invitations/list", cancelInvitationById: "/v1/invitations/cancel-by-id", createDrive: "/v1/drives", editDrive: "/v1/drives/edit", createRoute: "/v1/routes", deleteRoute: "/v1/routes/delete", deleteDrive: "/v1/drives/delete", leaveSpace: "/v1/spaces/leave", deleteSpace: "/v1/spaces/delete", deleteAccount: "/v1/account/delete", reviewRoute: "/v1/routes/review", setReflection: "/v1/drives/reflection", setStartPlan: "/v1/spaces/start-plan", setSpaceState: "/v1/spaces/state", publishRoute: "/v1/public/publish", unpublishRoute: "/v1/public/unpublish", reportPublicRoute: "/v1/public/report", savePublicRoute: "/v1/public/save", moderationStatus: "/v1/moderation/status", listReportedRoutes: "/v1/moderation/reports", listRouteReportsPage: "/v1/moderation/reports/page", listReportedTipsPage: "/v1/moderation/tips/page", moderatePublicRoute: "/v1/moderation/act", myRouteReview: "/v1/public/my-review", rateRoute: "/v1/public/rate", setRouteTip: "/v1/public/tip", reportTip: "/v1/public/report-tip" });
 
 function currentUser(uid) {
   if (!sharedAccessEnabled || !auth || !db || !auth.currentUser || auth.currentUser.uid !== uid) throw new Error("Shared spaces are unavailable.");
@@ -76,7 +77,7 @@ export async function readSharedSpaces(uid) {
       ]);
       if (!space.exists() || !member.exists() || member.data().active !== true) return null;
       const plan = space.data().startPlan;
-      return { id: link.id, learnerName: space.data().learnerName, role: member.data().role, startPlan: plan && typeof plan.stage === "string" ? { stage: plan.stage, focus: Array.isArray(plan.focus) ? plan.focus : [] } : null };
+      return { id: link.id, learnerName: space.data().learnerName, role: member.data().role, practiceState: spaceState(space.data().practiceState), startPlan: plan && typeof plan.stage === "string" ? { stage: plan.stage, focus: Array.isArray(plan.focus) ? plan.focus : [] } : null };
     } catch (error) {
       if (error?.code === "permission-denied") return null;
       throw error;

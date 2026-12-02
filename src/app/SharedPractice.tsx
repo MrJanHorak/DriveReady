@@ -14,7 +14,7 @@ import PracticeLog from "./PracticeLog";
 import { loadTimer, saveTimer } from "./timerState";
 import { routeStatus } from "./routeStatus";
 
-type Space = { id: string; learnerName: string; role: string };
+type Space = { id: string; learnerName: string; role: string; practiceState?: string };
 type Route = { id: string; name: string; start: string; destination: string; geometry?: RoutePoint[]; status?: string; publicRouteId?: string; sourcePublicRouteId?: string; suggestedSkills?: string[]; suggestedConditions?: string[] };
 type Drive = { id: string; date: string; minutes: number; nightMinutes: number; notes: string; learnerReflection?: string; recordedByUid: string; lastEditedByUid?: string; supervisorPresentUid: string; revision?: number; routeId?: string; practicedSkills?: string[]; practicedConditions?: string[]; routeSnapshot?: { name: string; start: string; destination: string; geometry?: RoutePoint[]; roadPolyline?: string } };
 type CreateBody = { spaceId: string; operationId: string; date: string; minutes: string; nightMinutes: string; notes: string; supervisorPresentUid: string; routeId: string; practicedSkills: string; practicedConditions: string };
@@ -328,6 +328,6 @@ export default function SharedPractice({ uid, spaces, blocked, run, createdRoute
     {cursor && <button type="button" className={`${button} mt-2`} disabled={blocked || loadingMore} onClick={() => void loadMoreHistory()}>{loadingMore ? "Loading drives…" : "Load older drives"}</button>}
     {pending && !canRecord && <div className="mt-3 rounded border border-amber-400 p-3"><p>The pending save cannot be retried because this account no longer has supervisor access to its space. It may already have saved.</p>{!discarding ? <button type="button" className={`${button} mt-2`} disabled={blocked} onClick={() => setDiscarding(true)}>Discard retry details</button> : <div className="mt-2 flex gap-2"><button type="button" className={button} disabled={blocked} onClick={() => { pendingRef.current = null; setPending(null); setDiscarding(false); setSelected(spaces[0]?.id ?? ""); }}>Confirm discard</button><button type="button" className={button} onClick={() => setDiscarding(false)}>Keep retry details</button></div>}</div>}
     {message && <p role="status" className="mt-2">{message}</p>}
-    {logOpen && space && <PracticeLog uid={uid} spaceId={space.id} learnerName={space.learnerName} onClose={() => setLogOpen(false)} />}
+    {logOpen && space && <PracticeLog uid={uid} spaceId={space.id} learnerName={space.learnerName} practiceState={space.practiceState} onClose={() => setLogOpen(false)} />}
   </section>;
 }

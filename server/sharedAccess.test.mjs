@@ -815,3 +815,42 @@ test("the starting point is set by supervisors, read by every member and checked
   assert.deepEqual(await service.setStartPlan({ idToken: manager.token, spaceId, stage: "" }), { saved: true, cleared: true });
   assert.equal((await db.collection("spaces").doc(spaceId).get()).data().startPlan, undefined);
 });
+
+test("a learner space records its licensing state, which only the managing supervisor changes", async () => {
+  const suffix = randomUUID();
+  const manager = await account(`manager-state-${suffix}`), adult = await account(`adult-state-${suffix}`);
+  const plain = await service.createSpace({ idToken: manager.token, learnerName: "Default state learner" });
+  assert.equal((await db.collection("spaces").doc(plain.spaceId).get()).data().practiceState, "GA");
+  await assert.rejects(service.createSpace({ idToken: manager.token, learnerName: "Bad state", practiceState: "TX" }), /Choose the state/);
+  const { spaceId } = await service.createSpace({ idToken: manager.token, learnerName: "SC learner", practiceState: "SC" });
+  assert.equal((await db.collection("spaces").doc(spaceId).get()).data().practiceState, "SC");
+  const invite = await service.createInvitation({ idToken: manager.token, spaceId, recipientEmail: adult.email, role: "supervisor" });
+  await service.acceptInvitation({ idToken: adult.token, spaceId, token: invite.token });
+  await assert.rejects(service.setSpaceState({ idToken: adult.token, spaceId, practiceState: "GA" }), /Not authorized/);
+  await assert.rejects(service.setSpaceState({ idToken: manager.token, spaceId, practiceState: "Georgia" }), /Choose the state/);
+  assert.deepEqual(await service.setSpaceState({ idToken: manager.token, spaceId, practiceState: "OTHER" }), { practiceState: "OTHER", updated: true });
+  assert.deepEqual(await service.setSpaceState({ idToken: manager.token, spaceId, practiceState: "OTHER" }), { practiceState: "OTHER", updated: false });
+  const adultView = await getDocFromServer(doc(adult.db, "spaces", spaceId));
+  assert.equal(adultView.data().practiceState, "OTHER");
+});
+
+test("invitation emails go only to the invited address, when asked, within the per-account limit", async () => {
+  const suffix = randomUUID();
+  const manager = await account(`manager-email-${suffix}`);
+  const sent = [];
+  let allowed = 1;
+  const emailing = createSharedAccessService({ db, auth: adminAuth, now: () => currentTime, sendInvitationEmail: async (details) => { sent.push(details); return details.to !== `bounce-${suffix}@example.test`; }, allowInvitationEmail: () => allowed-- > 0 });
+  const { spaceId } = await emailing.createSpace({ idToken: manager.token, learnerName: "Email learner" });
+  const quiet = await emailing.createInvitation({ idToken: manager.token, spaceId, recipientEmail: `quiet-${suffix}@example.test`, role: "supervisor" });
+  assert.equal(quiet.emailed, undefined); assert.equal(sent.length, 0);
+  const result = await emailing.createInvitation({ idToken: manager.token, spaceId, recipientEmail: `Aunt-${suffix}@Example.test`, role: "supervisor", sendEmail: "yes" });
+  assert.equal(result.emailed, "sent");
+  assert.deepEqual(sent[0], { to: `aunt-${suffix}@example.test`, inviterEmail: manager.email, learnerName: "Email learner", role: "supervisor", spaceId, token: result.token });
+  assert.equal((await emailing.createInvitation({ idToken: manager.token, spaceId, recipientEmail: `more-${suffix}@example.test`, role: "supervisor", sendEmail: "yes" })).emailed, "limited");
+  allowed = 5;
+  assert.equal((await emailing.createInvitation({ idToken: manager.token, spaceId, recipientEmail: `bounce-${suffix}@example.test`, role: "learner", sendEmail: "yes" })).emailed, "failed");
+  await assert.rejects(emailing.createInvitation({ idToken: manager.token, spaceId, recipientEmail: `x-${suffix}@example.test`, role: "supervisor", sendEmail: "please" }), /Invalid invitation/);
+  // Without a configured sender the invitation is still created and the manager is told.
+  const noEmail = await service.createInvitation({ idToken: manager.token, spaceId, recipientEmail: `plain-${suffix}@example.test`, role: "supervisor", sendEmail: "yes" });
+  assert.equal(noEmail.emailed, "unavailable"); assert.match(noEmail.token, /^[A-Za-z0-9_-]{43}$/);
+});

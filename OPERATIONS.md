@@ -43,18 +43,26 @@ New route and tip reports emit a structured service log event with `event` equal
 
 Before a pilot, configure the host's log monitoring to alert the assigned moderators on this event, test delivery with a fictional report, and establish who checks the Community moderation queue and how often. Include a periodic manual queue check to catch missed events. Keep notifications free of report contents and identifying information; moderators should sign in to the app to review details.
 
-### Email alerts through Resend (December 1, 2026)
+### Email through Resend (December 1–2, 2026)
 
-The service can email moderators itself when a new report is saved. It's off until `RESEND_API_KEY` is set (see `service-variables.example`):
+The service can send two kinds of email through Resend: **invitation emails** (when a managing supervisor leaves "Email the link to them from DriveReady" ticked) and **moderator alerts** when a new report is saved. Both are off until `RESEND_API_KEY` is set (see `service-variables.example`):
 
 1. Create a Resend account with the project's own address (not a personal one).
-2. Verify a domain you own in Resend (DNS records at your registrar). Until then, Resend's test sender can deliver only to the account owner's address.
-3. Create an API key with sending access only and set `RESEND_API_KEY`, `MODERATOR_ALERT_FROM` (an address on the verified domain) and optionally `MODERATOR_ALERT_TO` and `MODERATOR_ALERT_APP_URL` on Railway. Recipients default to `MODERATOR_EMAILS`.
-4. Restart the service; its start-up line says whether alerts are on. Report a fictional route and check the email arrives.
+2. Verify a domain you own in Resend (DNS records at your registrar). Until then, Resend's test sender delivers only to the account owner's address, so invitations to anyone else fail and the app tells the manager to share the link.
+3. Create an API key with sending access only. On Railway set `RESEND_API_KEY`, `EMAIL_FROM` (an address on the verified domain) and `APP_URL` (the web app's address; invitation links point there). Optionally set `MODERATOR_ALERT_TO` (defaults to `MODERATOR_EMAILS`), `MODERATOR_ALERT_COOLDOWN_MINUTES` and `INVITATION_EMAILS_PER_DAY`.
+4. Restart the service; its start-up line says whether email is on. Send a fictional invitation to your own address and report a fictional route to check both.
 
-Each email says only that a route or tip report is waiting, with a link to the app. At most one is sent per cooldown (15 minutes by default); later reports wait in the queue. Results are logged as `moderation_alert_sent`, `moderation_alert_failed` (with the HTTP status only) or `moderation_alert_skipped`. A failed email never affects the report. Keep the periodic manual queue check: email can be delayed or filtered.
+**Invitation emails** go only to the address the manager typed and carry the same one-time link the manager sees. The learner's name appears in the body, not the subject. Each account can send `INVITATION_EMAILS_PER_DAY` (default 20) per service instance; beyond that, or if sending fails, the invitation is still created and the manager is told to share the link themselves.
+
+**Moderator alerts** say only that a route or tip report is waiting, with a link to the app; at most one per cooldown (15 minutes by default). Keep the periodic manual queue check: email can be delayed or filtered.
+
+Logs record `email_sent` or `email_failed` with the kind of email and the HTTP status only (no addresses, names or links), plus `moderation_alert_skipped` during a cooldown. A failed email never affects the invitation or report.
 
 Resend's free plan allows 100 emails a day, counting received mail. For the privacy inbox, a forwarding alias from your domain to the project mailbox (for example Cloudflare Email Routing) is simpler than Resend's inbound webhooks.
+
+## Curated routes
+
+The DriveReady team can add reviewed practice routes to the community library with `scripts/seed-routes.mjs`; see [seed/README.md](seed/README.md). They show as "Added by DriveReady", can be reported and removed like any other route, and re-importing updates them in place.
 
 ## Backups
 

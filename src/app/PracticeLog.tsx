@@ -5,18 +5,18 @@ import { readSharedDrives, readSharedMembers } from "./sharedClient";
 import { auth } from "./firebaseClient";
 import { formatDate, formatDuration } from "./SharedDashboard";
 import { ghostButton, heading, mono, primaryButton } from "./design";
+import { ruleFor } from "./stateRules";
 
 type LogDrive = { id: string; date: string; minutes: number; nightMinutes: number; notes?: string; learnerReflection?: string; supervisorPresentUid?: string; routeSnapshot?: { name?: string }; practicedSkills?: string[]; practicedConditions?: string[] };
 
-// Georgia DDS describes 40 supervised hours, 6 of them at night (see State Requirements).
-const TARGET_HOURS = 40, TARGET_NIGHT_HOURS = 6;
 const MAX_PAGES = 40;
 
 /**
  * Printable practice log for one learner: an on-screen preview that prints (or saves
  * as PDF through the browser) without the rest of the app.
  */
-export default function PracticeLog({ uid, spaceId, learnerName, onClose }: { uid: string; spaceId: string; learnerName: string; onClose: () => void }) {
+export default function PracticeLog({ uid, spaceId, learnerName, practiceState, onClose }: { uid: string; spaceId: string; learnerName: string; practiceState?: string; onClose: () => void }) {
+  const rule = ruleFor(practiceState);
   const [drives, setDrives] = useState<LogDrive[] | null>(null);
   const [supervisors, setSupervisors] = useState<Record<string, string>>({});
   const [error, setError] = useState(false);
@@ -82,7 +82,7 @@ export default function PracticeLog({ uid, spaceId, learnerName, onClose }: { ui
       {!drives && !error && <p className="mt-6 text-sm text-[#6B7A8D]">Loading drives…</p>}
       {drives && <>
         <section aria-label="Practice totals" className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[["Drives", String(drives.length), ""], ["Total", formatDuration(total), `of ${TARGET_HOURS} h`], ["Day", formatDuration(total - night), `of ${TARGET_HOURS - TARGET_NIGHT_HOURS} h`], ["Night", formatDuration(night), `of ${TARGET_NIGHT_HOURS} h`]].map(([label, value, target]) =>
+          {[["Drives", String(drives.length), ""], ["Total", formatDuration(total), rule ? `of ${rule.hours} h` : ""], ["Day", formatDuration(total - night), rule ? `of ${rule.hours - rule.nightHours} h` : ""], ["Night", formatDuration(night), rule ? `of ${rule.nightHours} h` : ""]].map(([label, value, target]) =>
             <div key={label} className="rounded-xl border border-[#1A2332]/12 p-3">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7A8D]" style={mono}>{label}</p>
               <p className="text-xl font-bold text-[#0C7A8D]" style={heading}>{value}</p>
@@ -107,7 +107,7 @@ export default function PracticeLog({ uid, spaceId, learnerName, onClose }: { ui
           {["Parent or guardian", "Date"].map((label) => <div key={label}><div className="h-8 border-b border-[#1A2332]/40" /><p className="mt-1 text-xs text-[#6B7A8D]">{label}</p></div>)}
         </section>
         <footer className="mt-8 border-t border-[#1A2332]/15 pt-3 text-[11px] leading-relaxed text-[#6B7A8D]">
-          A personal record kept in DriveReady, not an official form. Georgia DDS describes 40 hours of supervised driving, 6 of them at night, and asks a parent or guardian to affirm them; check the current requirements at dds.georgia.gov. Supervisors and night minutes are as recorded by the family and are not independently verified.
+          A personal record kept in DriveReady, not an official form. {rule ? rule.logNote : "Check your state’s licensing agency for the hours and forms it requires."} Supervisors and night minutes are as recorded by the family and are not independently verified.
         </footer>
       </>}
     </article>

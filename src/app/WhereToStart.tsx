@@ -3,12 +3,13 @@ import { CheckCircle2, Circle, Compass, Map as MapIcon, Route as RouteIcon, Time
 import { readSharedDrives, readSharedMembers, sharedAccessRequest } from "./sharedClient";
 import { FOCUS_CHOICES, MAX_FOCUS, START_STAGES, nextDriveIdeas } from "./startGuide";
 import { PRACTICE_SKILLS } from "./practiceData";
+import { ruleFor } from "./stateRules";
 import LocationPicker, { usePracticeLocation } from "./LocationPicker";
 import type { CommunityRequest } from "./CommunityRoutes";
 import { Card, CardHeader, SkillTag, ghostButton, heading, mono, primaryButton } from "./design";
 
 type StartPlan = { stage: string; focus: string[] } | null;
-type Space = { id: string; learnerName: string; role: string; startPlan?: StartPlan };
+type Space = { id: string; learnerName: string; role: string; practiceState?: string; startPlan?: StartPlan };
 type Drive = { practicedSkills?: string[]; practicedConditions?: string[] };
 const MAX_PAGES = 4;
 
@@ -95,7 +96,7 @@ export default function WhereToStart({ uid, spaces, blocked, run, onNavigate, on
     {!spaces.length && <Card className="p-5" aria-label="Add your learner">
       <h2 className="text-base font-bold" style={heading}>First, add your learner</h2>
       <p className="mt-1 text-sm text-muted-foreground">A learner space keeps one learner's routes, drives and notes together. You can invite other trusted adults and the learner afterwards.</p>
-      <div className="mt-3 flex flex-wrap gap-2"><button type="button" className={primaryButton} onClick={() => onNavigate("shared")}>Add a learner</button><button type="button" className={ghostButton} onClick={() => onNavigate("requirements")}>Read Georgia's requirements</button></div>
+      <div className="mt-3 flex flex-wrap gap-2"><button type="button" className={primaryButton} onClick={() => onNavigate("shared")}>Add a learner</button><button type="button" className={ghostButton} onClick={() => onNavigate("requirements")}>Read state requirements</button></div>
       <p className="mt-3 text-xs text-muted-foreground">Were you invited? Open the invitation link you were sent, or paste it under People &amp; access.</p>
     </Card>}
 
@@ -136,7 +137,9 @@ export default function WhereToStart({ uid, spaces, blocked, run, onNavigate, on
               <ul className="mt-2 space-y-1.5">
                 <Step done>A learner space for {learnerName}</Step>
                 {space.role === "manager" && <Step done={hasSupervisor === true}><button type="button" className={link} onClick={() => onNavigate("shared")}>Invite another supervisor</button> <span className="text-muted-foreground">(optional): another trusted adult who rides along</span></Step>}
-                <Step><button type="button" className={link} onClick={() => onNavigate("requirements")}>Read Georgia's requirements</button> <span className="text-muted-foreground">40 supervised hours, including 6 at night</span></Step>
+                {(() => { const rule = ruleFor(space.practiceState); return rule
+                  ? <Step><button type="button" className={link} onClick={() => onNavigate("requirements")}>Read {rule.name}'s requirements</button> <span className="text-muted-foreground">{rule.hours} supervised hours, including {rule.nightHours} at night</span></Step>
+                  : <Step>Check your state's licensing agency for its practice requirements <span className="text-muted-foreground">(DriveReady covers Georgia and South Carolina so far)</span></Step>; })()}
                 <Step done={!!location}>Tell us where you practise, to find routes nearby</Step>
               </ul>
             </li>

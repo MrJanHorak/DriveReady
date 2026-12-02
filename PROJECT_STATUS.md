@@ -1,6 +1,6 @@
 # DriveReady project status
 
-Updated December 1, 2026. The pilot area is Augusta, Georgia; all data so far is fictional.
+Updated December 2, 2026. The pilot area is Augusta, Georgia; all data so far is fictional.
 
 ## Where things stand
 
@@ -27,8 +27,10 @@ DriveReady is deployed for development: the web app on Vercel (https://drive-rea
 | Where to start | New menu item (December 1). Supervisors answer how much the learner has driven and what to focus on; the answer is saved on the learner space so every member sees it (learners read only). Suggests three steps: setup, a next drive (place, length, skills, conditions, tips) and before/after habits, plus skills not yet practised from logged drives. "Find a community route" opens Community filtered to a suggested skill, easiest first, near the family if a location is set. New accounts with no learner land here once per tab; the Dashboard shows a dismissible "Ideas for your next drive" card. Product-written suggestions, labelled as not a plan or readiness check. |
 | Routes near me | Community has Anywhere / Near me with a 5–50 mile radius (December 1). The practice location (typed town or ZIP via Nominatim, or the browser's location) is rounded to about 1 km and kept only in the browser. Public routes now store a bounding-box centre; the query sends a latitude band and distances are computed in the browser. Routes shared before December 1 need `scripts/backfill-public-route-centers.mjs` run once to appear. |
 | Skills | Added Mirror and blind-spot checks, Speed control and Following distance (December 1). |
-| Moderator email alerts | Optional Resend emails on new reports, content-free, one per 15 minutes by default; off until `RESEND_API_KEY` is set (see OPERATIONS.md). |
-| State requirements | Sourced Georgia DDS overview; no eligibility calculation; no other states. |
+| Email | Optional, through Resend; off until `RESEND_API_KEY`, `EMAIL_FROM` and `APP_URL` are set (OPERATIONS.md). Invitation emails (December 2): managers can have DriveReady email the one-time link, limited per account per day; the link is still shown to copy, and the manager is told if email isn't available. Moderator alerts: content-free, one per 15 minutes by default. |
+| Licensing state | Each learner space records Georgia, South Carolina or another state (December 2), chosen when it's created and changeable by the manager under People & access. Spaces created earlier count as Georgia. The Dashboard, printable log and Where to start use that state's hours (GA 40 with 6 at night; SC 40 with 10 at night, from SCDMV and S.C. Code § 56-1-175); other states show hours without a target. State Requirements covers both states. |
+| Curated routes | `scripts/seed-routes.mjs` (December 2) looks up places, snaps them to roads, writes a map preview for review, and imports reviewed routes as "Added by DriveReady" (`seed/README.md`). Six draft Augusta-area candidates are in `seed/augusta-routes.json`, unreviewed. |
+| State requirements | Sourced Georgia DDS and SCDMV overviews; no eligibility calculation; no other states. |
 
 All suites pass as of this update: unit (`npm test`), type check, rules, service (`npm run test:shared`), browser (`npm run test:browser`), and the production build.
 
@@ -44,7 +46,7 @@ All suites pass as of this update: unit (`npm test`), type check, rules, service
 
 1. Run `scripts/backfill-public-route-centers.mjs --write` against the development project so existing community routes show up in near-me searches.
 2. Create the project mailbox, a Resend account and a domain; set the Resend variables on Railway and the privacy forwarding address in `src/app/contact.js`.
-3. Seed Augusta routes so near-me searches return results for pilot families.
+3. Run `node scripts/seed-routes.mjs prepare seed/augusta-routes.json`, check the preview, fix or drop candidates, mark the good ones reviewed and import them.
 4. Backups stay off for now by decision (December 1); revisit before real family data.
 
 ## Known limits

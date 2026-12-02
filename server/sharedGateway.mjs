@@ -5,8 +5,9 @@
 const MAX_BODY = 32768;
 
 export const ROUTES = Object.freeze({
-  "/v1/spaces": { action: "createSpace", fields: ["learnerName"] },
-  "/v1/invitations": { action: "createInvitation", fields: ["spaceId", "recipientEmail", "role"] },
+  "/v1/spaces": { action: "createSpace", fields: ["learnerName"], optional: ["practiceState"] },
+  "/v1/spaces/state": { action: "setSpaceState", fields: ["spaceId", "practiceState"] },
+  "/v1/invitations": { action: "createInvitation", fields: ["spaceId", "recipientEmail", "role"], optional: ["sendEmail"] },
   "/v1/invitations/preview": { action: "previewInvitation", fields: ["spaceId", "token"] },
   "/v1/invitations/accept": { action: "acceptInvitation", fields: ["spaceId", "token"] },
   "/v1/invitations/cancel": { action: "cancelInvitation", fields: ["spaceId", "token"] },

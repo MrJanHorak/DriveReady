@@ -35,3 +35,5 @@ Thumbs.db
 *.tgz
 *.tar.gz
 firebase-adminsdk.json
+# Generated seed route previews (scripts/seed-routes.mjs prepare)
+seed/*.preview.html

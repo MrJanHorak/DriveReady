@@ -34,7 +34,7 @@ test("supervisors set a starting point, find routes near them, and learners see 
     for (const user of [manager, learner]) batch.set(db.doc(`users/${user.uid}/spaceLinks/${space.id}`), { spaceId: space.id });
     for (const [name, points] of [[`Near loop ${stamp}`, nearLine], [`Far loop ${stamp}`, farLine]]) {
       const center = lineCenter(points);
-      batch.set(db.collection("publicRoutes").doc(), { name, description: "", area: "Example area", practicedSkills: ["Turns"], practicedConditions: [], line: encodeRoutePolyline(points), lengthKm: 2.2, centerLat: center.lat, centerLng: center.lng, reportCount: 0, saveCount: 0, practicedCount: 0, driveCount: 0, ratingCount: 0, starsTotal: 0, difficultyTotal: 0, tipReportCount: 0, publishedAt: FieldValue.serverTimestamp() });
+      batch.set(db.collection("publicRoutes").doc(), { ...(name.startsWith("Near") ? { curated: true } : {}), name, description: "", area: "Example area", practicedSkills: ["Turns"], practicedConditions: [], line: encodeRoutePolyline(points), lengthKm: 2.2, centerLat: center.lat, centerLng: center.lng, reportCount: 0, saveCount: 0, practicedCount: 0, driveCount: 0, ratingCount: 0, starsTotal: 0, difficultyTotal: 0, tipReportCount: 0, publishedAt: FieldValue.serverTimestamp() });
     }
     await batch.commit();
 
@@ -64,6 +64,7 @@ test("supervisors set a starting point, find routes near them, and learners see 
     const list = page.getByRole("list", { name: "Community route list" });
     await expect(list).toContainText(`Near loop ${stamp}`);
     await expect(list).toContainText("away");
+    await expect(list.getByRole("listitem").filter({ hasText: `Near loop ${stamp}` })).toContainText("Added by DriveReady");
     await expect(list).not.toContainText(`Far loop ${stamp}`);
     await page.getByRole("button", { name: "Anywhere" }).click();
     await expect(list).toContainText(`Far loop ${stamp}`);

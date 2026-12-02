@@ -36,19 +36,28 @@ function parseModerators(value) {
   });
 }
 
-// Optional moderator email alerts through Resend. Off unless RESEND_API_KEY is set.
-function parseAlerts(env, moderatorEmails) {
+// Optional email through Resend: invitation emails and moderator alerts. Off unless
+// RESEND_API_KEY is set; then a sender on a verified domain and the app's address are required.
+function parseEmail(env) {
   const apiKey = env.RESEND_API_KEY?.trim();
   if (!apiKey) return null;
-  const from = env.MODERATOR_ALERT_FROM?.trim();
-  if (!from || !/^(?:[^<>\r\n]{1,80} )?<?[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>?$/.test(from)) throw new Error("MODERATOR_ALERT_FROM must be a sender on your Resend domain, e.g. DriveReady <alerts@yourdomain.com>.");
+  const from = env.EMAIL_FROM?.trim();
+  if (!from || !/^(?:[^<>\r\n]{1,80} )?<?[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>?$/.test(from)) throw new Error("EMAIL_FROM must be a sender on your Resend domain, e.g. DriveReady <hello@yourdomain.com>.");
+  let appUrl;
+  try {
+    const url = new URL(env.APP_URL?.trim() ?? "");
+    const local = ["localhost", "127.0.0.1"].includes(url.hostname);
+    if ((url.protocol !== "https:" && !(local && url.protocol === "http:")) || url.username || url.password || url.search || url.hash) throw new Error();
+    appUrl = url.href;
+  } catch { throw new Error("APP_URL must be the web app's https address, e.g. https://drive-ready-ivory.vercel.app."); }
+  return { apiKey, from, appUrl };
+}
+
+function parseAlerts(env, email, moderatorEmails) {
+  if (!email) return null;
   const to = env.MODERATOR_ALERT_TO?.trim() ? parseModerators(env.MODERATOR_ALERT_TO) : moderatorEmails;
-  if (!to.length) throw new Error("Moderator alerts need MODERATOR_ALERT_TO or MODERATOR_EMAILS.");
-  let appUrl = "";
-  if (env.MODERATOR_ALERT_APP_URL?.trim()) {
-    try { const url = new URL(env.MODERATOR_ALERT_APP_URL.trim()); if (url.protocol !== "https:") throw new Error(); appUrl = url.href; } catch { throw new Error("MODERATOR_ALERT_APP_URL must be an https address."); }
-  }
-  return { apiKey, from, to, appUrl, cooldownMs: positiveInt(env.MODERATOR_ALERT_COOLDOWN_MINUTES, 15, "MODERATOR_ALERT_COOLDOWN_MINUTES") * 60_000 };
+  if (!to.length) return null;
+  return { to, cooldownMs: positiveInt(env.MODERATOR_ALERT_COOLDOWN_MINUTES, 15, "MODERATOR_ALERT_COOLDOWN_MINUTES") * 60_000 };
 }
 
 export function loadConfig(env) {
@@ -71,6 +80,7 @@ export function loadConfig(env) {
     if (serviceAccount.project_id !== projectId) throw new Error("FIREBASE_SERVICE_ACCOUNT belongs to a different project than FIREBASE_PROJECT_ID.");
   }
   const moderatorEmails = parseModerators(env.MODERATOR_EMAILS);
+  const email = parseEmail(env);
   return {
     projectId,
     usesEmulators,
@@ -81,7 +91,9 @@ export function loadConfig(env) {
     trustProxy: env.TRUST_PROXY === "true",
     rateLimitPerMinute: positiveInt(env.RATE_LIMIT_PER_MINUTE, 120, "RATE_LIMIT_PER_MINUTE"),
     moderatorEmails,
-    moderatorAlerts: parseAlerts(env, moderatorEmails),
+    email,
+    moderatorAlerts: parseAlerts(env, email, moderatorEmails),
+    invitationEmailsPerDay: positiveInt(env.INVITATION_EMAILS_PER_DAY, 20, "INVITATION_EMAILS_PER_DAY"),
     appCheckMode,
   };
 }

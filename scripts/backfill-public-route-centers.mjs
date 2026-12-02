@@ -2,17 +2,15 @@
 // so the near-me search can find them. Safe to repeat: routes that already have a
 // centre are skipped. Dry run by default; pass --write to save.
 //
-//   FIREBASE_PROJECT_ID=driveready-dev-jh-261102 GOOGLE_APPLICATION_CREDENTIALS=./firebase-adminsdk.json \
-//     node scripts/backfill-public-route-centers.mjs [--write]
+//   node scripts/backfill-public-route-centers.mjs [--write]
+// The project and key come from your settings (see scripts/adminEnv.mjs).
 import { applicationDefault, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { decodeRoutePolyline } from "../src/app/routePolyline.js";
 import { lineCenter } from "../src/app/nearby.js";
+import { adminSettings } from "./adminEnv.mjs";
 
-const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
-if (!projectId) throw new Error("Set FIREBASE_PROJECT_ID to the project to update.");
-const emulator = !!process.env.FIRESTORE_EMULATOR_HOST;
-if (emulator !== projectId.startsWith("demo-")) throw new Error("Use a demo- project only with the emulator, and a real project only without it.");
+const { projectId, emulator } = adminSettings();
 const write = process.argv.includes("--write");
 const app = initializeApp({ projectId, ...(emulator ? {} : { credential: applicationDefault() }) });
 const db = getFirestore(app);

@@ -11,7 +11,7 @@ import { PRACTICE_SKILLS } from "./practiceData";
 import { Card, CardHeader, RouteSketch, SkillTag, dangerButton, ghostButton, heading, mono, primaryButton } from "./design";
 
 type Space = { id: string; learnerName: string; role: string };
-type PublicRoute = { id: string; name: string; description?: string; area: string; lengthKm?: number; line: string; practicedSkills?: string[]; practicedConditions?: string[]; saveCount?: number; practicedCount?: number; driveCount?: number; ratingCount?: number; starsTotal?: number; difficultyTotal?: number; distanceMiles?: number };
+type PublicRoute = { id: string; name: string; description?: string; area: string; lengthKm?: number; line: string; practicedSkills?: string[]; practicedConditions?: string[]; saveCount?: number; practicedCount?: number; driveCount?: number; ratingCount?: number; starsTotal?: number; difficultyTotal?: number; distanceMiles?: number; curated?: boolean };
 export type CommunityRequest = { skill?: string; sort?: string; nearby?: boolean; nonce: string };
 type Reported = { id: string; name: string; area: string; reportCount: number; reportRevision: number; tipReportRevision: number; moreReports?: boolean; moreTips?: boolean; reports: { reason: string; note: string; createdAt: number }[]; tips?: { id: string; text: string; reportCount: number }[] };
 type Tip = { id: string; text: string; updatedAt: number; reportCount: number };
@@ -291,7 +291,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
           const isActive = route.id === selected?.id;
           return <li key={route.id}><button type="button" aria-pressed={isActive} onClick={() => { setSelectedId(route.id); setReporting(false); setMessage(""); }} className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-all duration-150 ${isActive ? "border-[#0C7A8D]/40 bg-[#F4FAFB] shadow-[inset_3px_0_0_#0C7A8D]" : "border-border hover:border-[#0C7A8D]/25 hover:bg-muted/40"}`}>
             <RouteSketch roadPolyline={route.line} width={72} height={52} label={`${route.name} route shape`} />
-            <span className="min-w-0 flex-1"><strong className="block break-words text-sm text-foreground" style={heading}>{route.name}</strong><span className="mt-0.5 block text-xs text-muted-foreground">{route.area}{route.lengthKm ? ` · ${route.lengthKm} km` : ""}{route.distanceMiles !== undefined ? ` · ${route.distanceMiles === 0 ? "under 1 mile" : `${route.distanceMiles} mi`} away` : ""}</span>
+            <span className="min-w-0 flex-1"><strong className="block break-words text-sm text-foreground" style={heading}>{route.name}</strong>{route.curated && <span className="mt-0.5 inline-block rounded-md border border-[#0C7A8D]/20 bg-[#E4EFF2] px-1.5 text-[10px] font-semibold text-[#0C7A8D]" style={mono}>Added by DriveReady</span>}<span className="mt-0.5 block text-xs text-muted-foreground">{route.area}{route.lengthKm ? ` · ${route.lengthKm} km` : ""}{route.distanceMiles !== undefined ? ` · ${route.distanceMiles === 0 ? "under 1 mile" : `${route.distanceMiles} mi`} away` : ""}</span>
               {(() => { const r = communityRating(route); return <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">{r.count ? <><span className="inline-flex items-center gap-1"><Stars value={r.stars} size={11} /><span className="font-semibold text-foreground">{r.stars.toFixed(1)}</span>({r.count})</span><span className="rounded-md border border-border bg-card px-1.5 py-px font-semibold text-foreground" style={mono}>{r.level?.name}</span></> : <span>Not rated yet</span>}<span>Driven {route.driveCount ?? 0}×</span></span>; })()}
               {route.practicedSkills?.length ? <span className="mt-1.5 flex flex-wrap gap-1">{route.practicedSkills.slice(0, 3).map((tag) => <SkillTag key={tag} label={tag} />)}</span> : null}</span>
           </button></li>;
@@ -300,7 +300,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
       </Card>
 
       <Card className="flex min-w-0 flex-col overflow-hidden" aria-label="Selected community route">
-        <CardHeader divided title={selected ? selected.name : "Route map"} subtitle={selected ? `${selected.area}${selected.lengthKm ? ` · ${selected.lengthKm} km` : ""}` : "Select a shared route to see it here"}  />
+        <CardHeader divided title={selected ? selected.name : "Route map"} subtitle={selected ? `${selected.area}${selected.lengthKm ? ` · ${selected.lengthKm} km` : ""}${selected.curated ? " · Added by DriveReady, not checked for safety" : ""}` : "Select a shared route to see it here"}  />
         <div className="p-3">
           {active && path.length >= 2 ? <RouteMap browse points={[path[0], path[path.length - 1]]} path={path} heightClass="h-72 lg:h-[400px]" label={`${selected!.name} on the map`} /> : <div className="flex h-72 flex-col items-center justify-center gap-2 rounded-xl bg-[#E4EFF2] text-[#0C7A8D] lg:h-[400px]"><MapIcon size={28} aria-hidden="true" /><span className="text-xs">No route selected</span></div>}
         </div>

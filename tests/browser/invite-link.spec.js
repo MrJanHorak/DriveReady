@@ -28,8 +28,12 @@ test("a copied invitation link takes the invitee from sign-in to joining in one 
     await managerPage.getByRole("button", { name: "Sign in", exact: true }).click();
     await managerPage.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "People & access", exact: true }).click();
     await managerPage.getByLabel("Invitee email").fill(invitee.email);
-    await managerPage.getByRole("button", { name: "Create invitation link" }).click();
+    // Emailing is on by default; the local demo has no email provider, so the manager
+    // is told and shares the link themselves.
+    await expect(managerPage.getByLabel("Email the link to them from DriveReady")).toBeChecked();
+    await managerPage.getByRole("button", { name: "Send invitation" }).click();
     const issued = managerPage.getByRole("region", { name: "New invitation link" });
+    await expect(issued).toContainText("Email isn’t set up on this service yet.");
     await expect(issued).toContainText(`Send this link to ${invitee.email}`);
     await expect(issued).toContainText("Jordan Link");
     await issued.getByRole("button", { name: "Copy link" }).click();
