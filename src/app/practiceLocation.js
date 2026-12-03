@@ -1,4 +1,4 @@
-// Where a family usually practises, used only to find community routes nearby.
+// Where a family usually practices, used only to find community routes nearby.
 // It is rounded to about 1 km and kept in this browser, never sent to DriveReady's
 // service or stored with the learner's space. A typed town or ZIP code is looked up
 // with a geocoding service (public OpenStreetMap Nominatim by default).

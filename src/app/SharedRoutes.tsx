@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentSnapshot } from "firebase/firestore";
-import { readSharedRoutes, sharedAccessRequest, sharedAccessDemo } from "./sharedClient";
+import { readSharedRoutes, sharedAccessRequest } from "./sharedClient";
 import RouteMap, { type RoutePoint } from "./RouteMap";
 import { decodeRoutePolyline } from "./routePolyline";
 import { followRoads } from "./followRoads";
 import { routeStatus } from "./routeStatus";
 import { PracticeChoices } from "./PracticeChoices";
 import { PRACTICE_CONDITIONS, PRACTICE_SKILLS } from "./practiceData";
-import { ChevronDown, Globe2, Map as MapIcon, Navigation, Plus, RefreshCw } from "lucide-react";
+import { ChevronDown, Globe2, Map as MapIcon, Navigation, Plus } from "lucide-react";
 import { Badge, Card, CardHeader, RouteSketch, dangerButton, ghostButton, heading, mono, primaryButton } from "./design";
 
 function StatusBadge({ status }: { status: string }) {
@@ -22,7 +22,7 @@ type Draft = { spaceId: string; operationId: string; name: string; start: string
 const field = "w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm font-normal outline-none transition-all focus:border-[#0C7A8D] focus:ring-2 focus:ring-[#0C7A8D]/15";
 const button = "rounded-lg border border-border bg-card px-3 py-2 text-sm disabled:opacity-50";
 
-export default function SharedRoutes({ uid, spaces, blocked, run, createRequest, onCreated, onDeleted, activePage }: { uid: string; spaces: Space[]; blocked: boolean; run: (action: () => Promise<void>) => Promise<void>; createRequest: { spaceId: string; nonce: string } | null; onCreated: (spaceId: string, routeId: string) => void; onDeleted?: () => void; activePage: boolean }) {
+export default function SharedRoutes({ uid, spaces, blocked, run, createRequest, onCreated, onDeleted, activePage, refreshKey = 0 }: { refreshKey?: number; uid: string; spaces: Space[]; blocked: boolean; run: (action: () => Promise<void>) => Promise<void>; createRequest: { spaceId: string; nonce: string } | null; onCreated: (spaceId: string, routeId: string) => void; onDeleted?: () => void; activePage: boolean }) {
   const [selected, setSelected] = useState("");
   const [routes, setRoutes] = useState<Route[]>([]);
   const [cursor, setCursor] = useState<DocumentSnapshot | null>(null);
@@ -71,6 +71,12 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
     } catch { if (alive.current && request === generation.current) setError(true); }
   }, [uid, selected]);
   useEffect(() => { void refresh(); }, [refresh]);
+  // Coming back to the page quietly picks up routes added, approved or deleted elsewhere.
+  useEffect(() => {
+    if (!refreshKey || !activePage || !selected || loadingMoreRef.current) return;
+    const request = ++generation.current;
+    readSharedRoutes(uid, selected).then((result) => { if (alive.current && request === generation.current) { setRoutes(result.routes as Route[]); setCursor(result.cursor); setError(false); } }).catch(() => { /* keep the list shown */ });
+  }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
   async function loadMore() {
     if (!cursor || !selected || blocked || loadingMoreRef.current) return;
     const request = generation.current;
@@ -176,13 +182,13 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
   const activePoints = Array.isArray(activeRoute?.geometry) && activeRoute.geometry.length >= 2 ? activeRoute.geometry : null;
   const previewing = !!sharing && sharing.routeId === activeRoute?.id && !!activePath;
   if (!spaces.length && !pending) return null;
-  return <section className="space-y-5 text-sm" aria-label={sharedAccessDemo ? "Shared routes · local emulator" : "Shared routes"}>
-    <h4 className="sr-only">{sharedAccessDemo ? "Shared routes · local emulator" : "Shared routes"}</h4>
+  return <section className="space-y-5 text-sm" aria-label="Shared routes">
+    <h4 className="sr-only">Shared routes</h4>
     <div className="flex flex-wrap items-end justify-between gap-3">
       <label className="flex w-full flex-col gap-1 sm:w-auto text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>Route learner
         <select className="w-full rounded-lg sm:w-auto sm:min-w-[240px] border border-border bg-card px-3 py-2 text-sm font-medium normal-case tracking-normal text-foreground" style={{ fontFamily: "'Inter', sans-serif" }} value={selected} disabled={blocked || !!pending} onChange={(event) => { if (event.target.value === selected) return; if ((name || start || destination || points.length) && !window.confirm("Move the unfinished route to the selected learner’s space?")) return; generation.current += 1; setRoutes([]); setCursor(null); setActiveId(""); setSelected(event.target.value); setMessage(""); }}>{spaces.map((item) => <option key={item.id} value={item.id}>{item.learnerName} · {item.role}</option>)}</select>
       </label>
-      <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground" style={mono}>{routes.length}{cursor ? "+" : ""} {routes.length === 1 ? "route" : "routes"}</span><button type="button" className={ghostButton} disabled={blocked || !selected} onClick={() => void refresh()}><RefreshCw size={13} aria-hidden="true" /> Refresh shared routes</button>{canCreate && <button type="button" className={primaryButton} disabled={blocked || !!pending} onClick={() => { createCard.current?.scrollIntoView({ behavior: "smooth", block: "start" }); nameInput.current?.focus({ preventScroll: true }); }}><Plus size={15} aria-hidden="true" /> {isLearner ? "Suggest a route" : "New route"}</button>}</div>
+      <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground" style={mono}>{routes.length}{cursor ? "+" : ""} {routes.length === 1 ? "route" : "routes"}</span>{canCreate && <button type="button" className={primaryButton} disabled={blocked || !!pending} onClick={() => { createCard.current?.scrollIntoView({ behavior: "smooth", block: "start" }); nameInput.current?.focus({ preventScroll: true }); }}><Plus size={15} aria-hidden="true" /> {isLearner ? "Suggest a route" : "New route"}</button>}</div>
     </div>
 
     {isManager && awaiting.length > 0 && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>{awaiting.length === 1 ? "1 route is" : `${awaiting.length} routes are`} waiting for your approval.</strong> {space?.learnerName} suggested {awaiting.length === 1 ? "it" : "them"}; open {awaiting.length === 1 ? "it" : "each one"} below to approve or decline.</p>}
@@ -190,7 +196,7 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
       <Card className="flex min-w-0 flex-col overflow-hidden">
         <CardHeader divided title="Saved routes" subtitle={`Private to ${space?.learnerName ?? "this learner"}’s space`} />
         {error && <p role="status" className="px-5 pt-4">Could not load shared routes. Check access and refresh.</p>}
-        {cursor && <p className="px-5 pt-4 text-xs text-muted-foreground">More routes are available. Refresh to see changes made while browsing.</p>}
+        {cursor && <p className="px-5 pt-4 text-xs text-muted-foreground">More routes are available.</p>}
         {space && !routes.length && !error && <p className="p-5 text-muted-foreground">No saved routes yet.{canCreate ? " Draw one on the map below." : ""}</p>}
         {space && <ul aria-label="Shared routes" className="max-h-[520px] space-y-2 overflow-y-auto p-3">{routes.map((route) => {
           const isActive = route.id === activeRoute?.id;
@@ -265,7 +271,7 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
         </div>
       </form>
     </Card>}
-    {pending && <div className="mt-3 rounded border border-amber-400 p-3"><p>The route may already have saved. Refresh spaces and routes before retrying. Retry details last only while this page is open; review routes before re-entering after leaving.</p>{!discarding ? <button type="button" className={`${button} mt-2`} disabled={blocked} onClick={() => setDiscarding(true)}>Discard route retry details</button> : <div className="mt-2 flex gap-2"><button type="button" className={button} disabled={blocked} onClick={() => { pendingRef.current = null; setPending(null); setDiscarding(false); if (!canCreate) setSelected(spaces[0]?.id ?? ""); }}>Confirm discard route retry</button><button type="button" className={button} onClick={() => setDiscarding(false)}>Keep route retry details</button></div>}</div>}
+    {pending && <div className="mt-3 rounded border border-amber-400 p-3"><p>The route may already have saved. Check the route list before retrying. Retry details last only while this page is open; review routes before re-entering after leaving.</p>{!discarding ? <button type="button" className={`${button} mt-2`} disabled={blocked} onClick={() => setDiscarding(true)}>Discard route retry details</button> : <div className="mt-2 flex gap-2"><button type="button" className={button} disabled={blocked} onClick={() => { pendingRef.current = null; setPending(null); setDiscarding(false); if (!canCreate) setSelected(spaces[0]?.id ?? ""); }}>Confirm discard route retry</button><button type="button" className={button} onClick={() => setDiscarding(false)}>Keep route retry details</button></div>}</div>}
     {!canCreate && message && <p role="status" className="mt-2">{message}</p>}
   </section>;
 }

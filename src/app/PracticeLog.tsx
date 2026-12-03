@@ -91,7 +91,7 @@ export default function PracticeLog({ uid, spaceId, learnerName, practiceState, 
         </section>
         {partial && <p className="mt-3 text-xs">This log includes the first {drives.length} drives only.</p>}
         {drives.length > 0 ? <table className="mt-6 w-full border-collapse text-left text-[12px]">
-          <thead><tr className="border-b-2 border-[#1A2332]/20">{["Date", "Route", "Duration", "Night", "Practised", "Supervisor", "Notes"].map((h) => <th key={h} scope="col" className="py-2 pr-3 align-bottom text-[10px] font-semibold uppercase tracking-wider text-[#6B7A8D]" style={mono}>{h}</th>)}</tr></thead>
+          <thead><tr className="border-b-2 border-[#1A2332]/20">{["Date", "Route", "Duration", "Night", "Practiced", "Supervisor", "Notes"].map((h) => <th key={h} scope="col" className="py-2 pr-3 align-bottom text-[10px] font-semibold uppercase tracking-wider text-[#6B7A8D]" style={mono}>{h}</th>)}</tr></thead>
           <tbody>{drives.map((drive) => <tr key={drive.id} className="border-b border-[#1A2332]/10 align-top">
             <td className="whitespace-nowrap py-2 pr-3">{formatDate(drive.date)}</td>
             <td className="py-2 pr-3">{drive.routeSnapshot?.name ?? "—"}</td>

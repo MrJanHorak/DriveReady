@@ -8,7 +8,7 @@ const STATES = Object.values(STATE_RULES);
 export default function StateRequirements() {
   const [code, setCode] = useState<keyof typeof STATE_RULES>("GA");
   const rule = STATE_RULES[code];
-  return <main className="flex-1 overflow-auto p-5 md:p-8"><div className="mx-auto max-w-4xl space-y-5">
+  return <main className="flex-1 overflow-auto p-5 pb-24 sm:pb-8 md:p-8"><div className="mx-auto max-w-4xl space-y-5">
     <div role="group" aria-label="Choose a state" className="flex flex-wrap gap-2">{STATES.map((item) => <button key={item.code} type="button" aria-pressed={item.code === code} onClick={() => setCode(item.code as keyof typeof STATE_RULES)} className={`rounded-lg border px-3 py-1.5 text-sm font-medium ${item.code === code ? "border-[#0C7A8D] bg-[#0C7A8D] text-white" : "border-border bg-card text-muted-foreground hover:text-foreground"}`}>{item.name}</button>)}</div>
     <div><p className="text-xs font-semibold uppercase tracking-wide text-[#0C7A8D]">Augusta-area pilot</p><h2 className="mt-1 text-2xl font-bold">Understanding {rule.name}’s process</h2><p className="mt-2 text-sm text-muted-foreground">Start with these {rule.agency} resources for teen drivers and their families. {rule.summary}</p></div>
     <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Check {rule.agency} before making decisions.</strong> This is a brief guide, not a complete list of requirements or an eligibility determination. Rules and individual circumstances can differ. DriveReady’s logs are a personal record, not official certification.</div>

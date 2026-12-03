@@ -6,7 +6,7 @@ import { sharedAccessEnabled, sharedServiceMisconfigured } from "./sharedClient"
 import { Card } from "./design";
 
 // Main content area: the account panel and, when signed in, the shared-space pages.
-export default function Workspace({ page, onNavigate, onBusyChange }: { page: string; onNavigate: (page: string) => void; onBusyChange?: (busy: boolean) => void }) {
+export default function Workspace({ page, onNavigate, onBusyChange, welcome = false }: { page: string; onNavigate: (page: string) => void; onBusyChange?: (busy: boolean) => void; welcome?: boolean }) {
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(!!auth);
   const [busy, setBusy] = useState(false);
@@ -21,7 +21,9 @@ export default function Workspace({ page, onNavigate, onBusyChange }: { page: st
     if (!auth) return;
     return onAuthStateChanged(auth, (next) => { setUser(next); setAuthLoading(false); }, () => { setUser(null); setAuthLoading(false); });
   }, []);
-  return <main className="relative flex-1 overflow-auto p-4 sm:p-6" style={{ display: page === "requirements" || page === "privacy" ? "none" : undefined }}><div className="mx-auto max-w-6xl space-y-5">
+  // On the welcome screen this is just the sign-in panel inside the page's own layout.
+  if (welcome) return <div>{sharedAccessEnabled && <FirebaseAccount user={user} loading={authLoading} view="account" page="account" onNavigate={onNavigate} onBusyChange={setBusy} welcome />}</div>;
+  return <main className="relative flex-1 overflow-auto p-4 pb-24 sm:p-6" style={{ display: page === "requirements" || page === "privacy" ? "none" : undefined }}><div className="mx-auto max-w-6xl space-y-5">
     {busy && <p role="status" className="rounded-lg bg-[#E4EFF2] p-3 text-sm text-[#095969]">Saving… Please wait before switching sections or signing out.</p>}
     {!sharedAccessEnabled && <Card className="p-5" aria-label="Setup required">
       <h2 className="text-base font-bold">DriveReady isn’t connected to its shared service</h2>

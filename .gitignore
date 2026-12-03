@@ -37,3 +37,4 @@ Thumbs.db
 firebase-adminsdk.json
 # Generated seed route previews (scripts/seed-routes.mjs prepare)
 seed/*.preview.html
+ui-review/

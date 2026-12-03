@@ -17,7 +17,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export default function Privacy() {
-  return <main className="relative flex-1 overflow-auto p-4 sm:p-6" aria-label="Privacy notice"><div className="mx-auto max-w-3xl">
+  return <main className="relative flex-1 overflow-auto p-4 pb-24 sm:p-6" aria-label="Privacy notice"><div className="mx-auto max-w-3xl">
     <Card className="space-y-6 p-6 sm:p-8">
       <header>
         <p className="text-[11px] font-semibold uppercase tracking-widest text-[#0C7A8D]" style={mono}>Privacy · updated {PRIVACY_UPDATED}</p>
@@ -32,7 +32,7 @@ export default function Privacy() {
           <li><strong>Practice:</strong> drive dates, minutes, night minutes, skills and conditions, shared notes, the learner’s own reflections, routes (name, start and destination descriptions, and map points), whether a learner’s suggested route was approved and any reason given, who recorded or last edited a drive, and the supervisor reported as present.</li>
           <li><strong>Starting point:</strong> the "Where to start" answers a supervisor saves for a learner (how much they've driven and what to focus on), and who saved them.</li>
           <li><strong>Invitations:</strong> the invitee’s email and role. Invitation codes are stored only in scrambled (hashed) form.</li>
-          <li><strong>On your device only:</strong> your sign-in session and a running drive timer are kept in this browser’s storage. A timer is cleared once its drive is saved or discarded. Start times you type into the drive form are used for the night-minutes suggestion and are not saved with the drive. Where you usually practise, if you give it, is rounded to about a kilometre and kept in this browser to find community routes nearby; it's never sent to DriveReady's service or saved with a learner's information. <em>Forget</em> removes it.</li>
+          <li><strong>On your device only:</strong> your sign-in session and a running drive timer are kept in this browser’s storage. A timer is cleared once its drive is saved or discarded. Start times you type into the drive form are used for the night-minutes suggestion and are not saved with the drive. Where you usually practice, if you give it, is rounded to about half a mile and kept in this browser to find community routes nearby; it's never sent to DriveReady's service or saved with a learner's information. <em>Forget</em> removes it.</li>
         </ul>
       </Section>
 
@@ -42,7 +42,7 @@ export default function Privacy() {
           <li>Only the managing supervisor can see the list of people and pending invitations.</li>
           <li>People outside a space cannot see anything in it. Routes stay private unless the managing supervisor shares one with the community.</li>
           <li><strong>Community library:</strong> a route the managing supervisor shares can be seen by anyone signed in to DriveReady. The shared copy has the public name, general area, description, skills and conditions they enter, and the whole route line, including where it starts and ends. Before sharing, they confirm the route doesn’t start, end or pass at their home, school or another private place; share routes that begin and end at a public place. It never includes the learner’s name, who is in the space, or the start and destination descriptions. Choose a public name and description that don’t identify your family. Stopping sharing removes it from the library, but families who already saved it keep their copy.</li>
-          <li><strong>Ratings, tips and counts:</strong> community routes show how many families saved and practised them and how many times they were driven, as totals only. If you rate a route, only the average is public. Tips you leave are shown without your name. A drive you log on a community route adds to its count, but nobody can see who drove it or when.</li>
+          <li><strong>Ratings, tips and counts:</strong> community routes show how many families saved and practiced them and how many times they were driven, as totals only. If you rate a route, only the average is public. Tips you leave are shown without your name. A drive you log on a community route adds to its count, but nobody can see who drove it or when.</li>
           <li><strong>Reports:</strong> if you report a community route, your reason and note are seen only by DriveReady’s moderators, and the family who shared it isn’t told who reported it.</li>
           <li>Learners may be under 18. A parent or guardian should create and manage a minor’s space and decide whether the learner gets their own sign-in.</li>
         </ul>

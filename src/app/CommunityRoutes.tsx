@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentSnapshot } from "firebase/firestore";
-import { Bookmark, Car, Flag, Globe2, Map as MapIcon, RefreshCw, ShieldAlert, Star, Users } from "lucide-react";
+import { Bookmark, Car, Flag, Globe2, Map as MapIcon, ShieldAlert, Star, Users } from "lucide-react";
 import { readNearbyPublicRoutes, readPublicRoutes, readRouteTips, sharedAccessRequest } from "./sharedClient";
 import PracticeLocationPicker, { usePracticeLocation } from "./LocationPicker";
 import { RADIUS_MILES } from "./nearby";
@@ -31,7 +31,7 @@ function DifficultyMeter({ value }: { value: number }) {
 const SORTS: [string, string][] = [["newest", "Newest"], ["rating", "Highest rated"], ["easiest", "Easiest first"], ["hardest", "Hardest first"], ["driven", "Most driven"]];
 
 // The public route library: practice routes other families shared in full.
-export default function CommunityRoutes({ uid, spaces, blocked, run, active, onSaved, request = null }: { uid: string; spaces: Space[]; blocked: boolean; run: (action: () => Promise<void>) => Promise<void>; active: boolean; onSaved: () => void; request?: CommunityRequest | null }) {
+export default function CommunityRoutes({ uid, spaces, blocked, run, active, onSaved, request = null, refreshKey = 0 }: { refreshKey?: number; uid: string; spaces: Space[]; blocked: boolean; run: (action: () => Promise<void>) => Promise<void>; active: boolean; onSaved: () => void; request?: CommunityRequest | null }) {
   const location = usePracticeLocation(uid);
   const [nearMode, setNearMode] = useState(false);
   const [radius, setRadius] = useState(25);
@@ -100,6 +100,8 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
   // Load when the page is first opened, not at sign-in.
   const lastLoad = useRef<typeof refresh | null>(null);
   useEffect(() => { if (active && !loaded.current) { loaded.current = true; lastLoad.current = refresh; void refresh(); void refreshReports(); } }, [active, refresh, refreshReports]);
+  // Coming back to the page reloads routes and, for moderators, reports.
+  useEffect(() => { if (refreshKey && active && loaded.current) { void refresh(); void refreshReports(); } }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Switching between near me and anywhere, or changing the place or radius, reloads.
   useEffect(() => { if (loaded.current && lastLoad.current !== refresh) { lastLoad.current = refresh; void refresh(); } }, [refresh]);
   // Arriving from "Where to start" with suggested filters.
@@ -243,9 +245,9 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
   return <section className="space-y-5 text-sm" aria-label="Community routes">
     {!moderator && moderationState === "error" && <p role="status" className="rounded-xl bg-amber-50 p-3 text-amber-900">Could not check moderation access. <button type="button" className="underline" onClick={() => void refreshReports()}>Try again</button>.</p>}
     {moderator && <Card className="border-amber-200" aria-label="Reported routes">
-      <CardHeader divided title="Reported routes" subtitle="Only moderators see this. Review each report, then remove the route or dismiss the reports." action={<button type="button" className={ghostButton} disabled={blocked} onClick={() => void refreshReports()}><RefreshCw size={13} aria-hidden="true" /> Refresh reports</button>} />
-      {moderationState === "ready" && moreReported && <div className="px-5 pt-3"><button type="button" className={ghostButton} disabled={blocked} onClick={loadMoreReportedRoutes}>Load more reported routes</button><p className="mt-1 text-xs text-muted-foreground">Refresh reports to include changes made while you review.</p></div>}
-      {moderationState === "loading" ? <p role="status" className="p-5">Checking reports…</p> : moderationState === "error" ? <p role="status" className="p-5 text-amber-900">Could not load reports. Refresh to try again.</p> : reported.length === 0 ? <p className="flex items-center gap-2 p-5 text-muted-foreground"><ShieldAlert size={15} className="text-[#0C7A8D]" aria-hidden="true" />No open reports.</p>
+      <CardHeader divided title="Reported routes" subtitle="Only moderators see this. Review each report, then remove the route or dismiss the reports." />
+      {moderationState === "ready" && moreReported && <div className="px-5 pt-3"><button type="button" className={ghostButton} disabled={blocked} onClick={loadMoreReportedRoutes}>Load more reported routes</button></div>}
+      {moderationState === "loading" ? <p role="status" className="p-5">Checking reports…</p> : moderationState === "error" ? <p role="status" className="p-5 text-amber-900">Could not load reports. <button type="button" className="underline" onClick={() => void refreshReports()}>Try again</button></p> : reported.length === 0 ? <p className="flex items-center gap-2 p-5 text-muted-foreground"><ShieldAlert size={15} className="text-[#0C7A8D]" aria-hidden="true" />No open reports.</p>
         : <ul className="divide-y divide-border">{reported.map((item) => <li key={item.id} className="flex flex-wrap items-start gap-3 px-5 py-4">
           <div className="min-w-0 flex-1"><p className="font-semibold" style={heading}>{item.name}</p><p className="text-xs text-muted-foreground">{item.area} · {plural(item.reportCount, "route report", "route reports")}{item.tips?.length ? ` · ${plural(item.tips.length, "reported tip", "reported tips")}` : ""}</p>
             <ul className="mt-2 space-y-1 text-xs">{item.reports.map((entry, index) => <li key={index}><span className="font-semibold">{REASONS.find(([key]) => key === entry.reason)?.[1] ?? entry.reason}</span>{entry.note && <> · “{entry.note}”</>}</li>)}</ul>
@@ -258,8 +260,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
 
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-3 bg-gradient-to-r from-[#0C7A8D] to-[#12B5C9] px-5 py-5 text-white">
-        <div className="min-w-0"><p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-white/80" style={mono}><Globe2 size={13} aria-hidden="true" />Community library</p><h2 className="mt-1 text-xl font-bold" style={heading}>Practice routes shared by DriveReady families</h2><p className="mt-1 max-w-2xl text-sm text-white/85">Managing supervisors share routes their learners practised. Learner names and family details are never included. Families share routes that start and end at public places.</p></div>
-        <button type="button" className="inline-flex items-center gap-2 rounded-lg border border-white/40 bg-white/10 px-3 py-1.5 text-sm font-medium text-white hover:bg-white/20 disabled:opacity-50" disabled={blocked || state === "loading"} onClick={() => void refresh()}><RefreshCw size={13} aria-hidden="true" /> Refresh</button>
+        <div className="min-w-0"><p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-white/80" style={mono}><Globe2 size={13} aria-hidden="true" />Community library</p><h2 className="mt-1 text-xl font-bold" style={heading}>Practice routes shared by DriveReady families</h2><p className="mt-1 max-w-2xl text-sm text-white/85">Managing supervisors share routes their learners practiced. Learner names and family details are never included. Families share routes that start and end at public places.</p></div>
       </div>
       <div className="flex flex-wrap items-center gap-2 px-5 py-3" role="group" aria-label="Filter by skill">
         <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>Skill</span>
@@ -285,7 +286,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[380px_1fr]">
       <Card className="flex min-w-0 flex-col overflow-hidden">
         <CardHeader divided title="Shared routes" subtitle={state === "ready" ? `${shown.length}${cursor ? "+" : ""} ${shown.length === 1 ? "route" : "routes"}${skill ? ` with ${skill.toLowerCase()}` : ""}${level ? ` · ${DIFFICULTY[level - 1].name}` : ""}` : "Loading…"} />
-        {state === "error" && <p role="status" className="p-5">Could not load community routes. Check your connection and refresh.</p>}
+        {state === "error" && <p role="status" className="p-5">Could not load community routes. Check your connection, then <button type="button" className="underline" onClick={() => void refresh()}>try again</button>.</p>}
         {state === "ready" && shown.length === 0 && <p className="p-5 text-muted-foreground">{near ? `No shared routes${routes.length ? " match these filters" : ""} within ${radius} miles of ${location?.label} yet. Try a wider distance, or draw your own route on the Routes page.` : routes.length ? "No shared routes match these filters yet." : "No routes have been shared yet. Managing supervisors can share an approved route from the Routes page."}</p>}
         <ul aria-label="Community route list" className="max-h-[560px] space-y-2 overflow-y-auto p-3">{shown.map((route) => {
           const isActive = route.id === selected?.id;
@@ -306,16 +307,16 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
         </div>
         {selected && <div className="space-y-4 border-t border-border px-5 py-4">
           {selected.description && <p className="leading-relaxed">{selected.description}</p>}
-          {(selected.practicedSkills?.length || selected.practicedConditions?.length) ? <div className="flex flex-wrap gap-1.5" aria-label="Good for practising">{[...(selected.practicedSkills ?? []), ...(selected.practicedConditions ?? [])].map((tag) => <SkillTag key={tag} label={tag} />)}</div> : null}
+          {(selected.practicedSkills?.length || selected.practicedConditions?.length) ? <div className="flex flex-wrap gap-1.5" aria-label="Good for practicing">{[...(selected.practicedSkills ?? []), ...(selected.practicedConditions ?? [])].map((tag) => <SkillTag key={tag} label={tag} />)}</div> : null}
           <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Community stats">
-            {[[<Bookmark key="b" size={13} />, "Saved by", plural(selected.saveCount ?? 0, "family", "families")], [<Users key="u" size={13} />, "Practised by", plural(selected.practicedCount ?? 0, "family", "families")], [<Car key="c" size={13} />, "Driven", plural(selected.driveCount ?? 0, "time", "times")], [<Star key="s" size={13} />, "Rating", rating?.count ? `${rating.stars.toFixed(1)} of 5` : "Not rated"]].map(([icon, term, value]) => <div key={term as string} className="rounded-xl border border-border bg-[#F4FAFB] px-3 py-2"><dt className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#0C7A8D]" style={mono}>{icon}{term}</dt><dd className="mt-0.5 text-sm font-bold" style={heading}>{value}</dd></div>)}
+            {[[<Bookmark key="b" size={13} />, "Saved by", plural(selected.saveCount ?? 0, "family", "families")], [<Users key="u" size={13} />, "Practiced by", plural(selected.practicedCount ?? 0, "family", "families")], [<Car key="c" size={13} />, "Driven", plural(selected.driveCount ?? 0, "time", "times")], [<Star key="s" size={13} />, "Rating", rating?.count ? `${rating.stars.toFixed(1)} of 5` : "Not rated"]].map(([icon, term, value]) => <div key={term as string} className="rounded-xl border border-border bg-[#F4FAFB] px-3 py-2"><dt className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#0C7A8D]" style={mono}>{icon}{term}</dt><dd className="mt-0.5 text-sm font-bold" style={heading}>{value}</dd></div>)}
           </dl>
           <div role="group" className="rounded-xl border border-border p-3" aria-label="Community difficulty">
             <div className="flex flex-wrap items-baseline justify-between gap-2"><p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>Community difficulty</p><p className="text-sm font-bold" style={heading}>{rating?.level ? `${rating.level.name} · ${rating.difficulty.toFixed(1)} of 5` : "Not rated yet"}</p></div>
             <div className="mt-2"><DifficultyMeter value={rating?.difficulty ?? 0} /></div>
             <p className="mt-1.5 text-xs text-muted-foreground">{rating?.count ? `${rating.level?.hint}. From ${plural(rating.count, "rating", "ratings")}${rating.count < 3 ? "; an early estimate that settles as more families rate it" : ""}.` : "Families who drive this route rate how hard it felt; the average becomes its difficulty."}</p>
           </div>
-          <p className="text-xs text-muted-foreground">Check the route yourself before practising; it is not turn-by-turn navigation.</p>
+          <p className="text-xs text-muted-foreground">Check the route yourself before practicing; it is not turn-by-turn navigation.</p>
           {savable.length > 0 ? <div className="flex flex-wrap items-end gap-2">
             <label className="min-w-0 basis-full text-sm font-medium sm:basis-auto">Save to<select className={`${field} mt-1 sm:w-56`} value={target} disabled={blocked} onChange={(event) => setTarget(event.target.value)}>{savable.map((space) => <option key={space.id} value={space.id}>{space.learnerName}</option>)}</select></label>
             <button type="button" className={primaryButton} disabled={blocked || !targetSpace} onClick={save}><Bookmark size={15} aria-hidden="true" />Save to learner’s routes</button>
@@ -328,7 +329,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
             <button type="button" className={primaryButton} disabled={blocked || !stars || !difficulty} onClick={saveRating}>{review.rating ? "Update rating" : "Save rating"}</button>
             <label className="block border-t border-border pt-3 text-sm font-medium">Tip for other families <span className="font-normal text-muted-foreground">(optional, shared without your name)</span><textarea className={`${field} mt-1 min-h-16`} maxLength={280} value={tipText} placeholder="e.g. Quietest on Sunday mornings; the left turn onto Main has a short light." onChange={(event) => setTipText(event.target.value)} /></label>
             <div className="flex flex-wrap gap-2"><button type="button" className={ghostButton} disabled={blocked || !tipText.trim() || tipText.trim() === review.tip} onClick={() => saveTip(tipText)}>{review.tip ? "Update tip" : "Share tip"}</button>{review.tip && <button type="button" className={ghostButton} disabled={blocked} onClick={() => saveTip("")}>Remove tip</button>}</div>
-          </section> : review && <p className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">Log a drive on this route to rate it and share a tip. Save it to a learner’s routes, practise it, then come back.</p>}
+          </section> : review && <p className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">Log a drive on this route to rate it and share a tip. Save it to a learner’s routes, practice it, then come back.</p>}
           <section aria-label="Tips from families" className="space-y-2">
             <h3 className="text-sm font-bold" style={heading}>Tips from families</h3>
             {tips.filter((tip) => tip.reportCount < 3).length === 0 ? <p className="text-xs text-muted-foreground">No tips yet.</p>

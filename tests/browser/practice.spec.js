@@ -13,6 +13,8 @@ async function drawRoute(page) {
   await page.getByRole("button", { name: "Follow roads" }).click();
   await expect(page.getByText("Road route found.", { exact: false })).toBeVisible();
 }
+// Pages reload when you come back to them; switch away and back to pick up changes made elsewhere.
+const revisit = async (page, name, via = "Dashboard") => { const nav = page.getByRole("navigation", { name: "Main navigation" }); await nav.getByRole("button", { name: via, exact: true }).click(); await nav.getByRole("button", { name, exact: true }).click(); };
 
 test("a supervisor retries an uncertain save without duplication and the learner can read it", async ({ browser }) => {
   if (process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8080" || process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9099") throw new Error("Local emulators are required.");
@@ -41,14 +43,14 @@ test("a supervisor retries an uncertain save without duplication and the learner
       await page.getByLabel("Password", { exact: true }).fill(password);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await page.getByRole("button", { name: "Driving Logs", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Shared practice · local emulator" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Practice log" })).toBeVisible();
       return page;
     }
     const adultPage = await login(supervisor);
     await adultPage.getByRole("button", { name: "Log a drive", exact: true }).click();
     await adultPage.getByLabel("Shared practice notes").fill("Draft survives navigation");
     await adultPage.getByRole("button", { name: "Account", exact: true }).click();
-    await expect(adultPage.getByRole("heading", { name: "Shared practice · local emulator" })).toHaveCount(0);
+    await expect(adultPage.getByRole("region", { name: "Practice log" })).toBeHidden();
     await adultPage.getByRole("button", { name: "Driving Logs", exact: true }).click();
     await expect(adultPage.getByLabel("Shared practice notes")).toHaveValue("Draft survives navigation");
     await adultPage.getByLabel("Practice date").fill("2026-10-30");
@@ -69,8 +71,7 @@ test("a supervisor retries an uncertain save without duplication and the learner
     await expect(adultPage.getByLabel("Shared practice notes")).toBeDisabled();
     await expect(adultPage.getByRole("button", { name: "Retry same practice save" })).toBeDisabled();
     await adultPage.unroute("**/v1/drives");
-    await adultPage.getByRole("button", { name: "Refresh spaces" }).click();
-    await adultPage.getByRole("button", { name: "Refresh practice history" }).click();
+    await adultPage.getByRole("button", { name: "Check again" }).click();
     await expect(adultPage.getByRole("list", { name: "Shared practice history" })).toContainText("Synthetic first drive");
     await adultPage.getByRole("button", { name: "Retry same practice save" }).click();
     await expect(adultPage.getByText("Practice drive saved.")).toBeVisible();
@@ -93,15 +94,13 @@ test("a supervisor retries an uncertain save without duplication and the learner
     await adultPage.getByRole("button", { name: "Save shared route" }).click();
     await expect(adultPage.getByText("Could not confirm the request.", { exact: false })).toBeVisible();
     await adultPage.unroute("**/v1/routes");
-    await adultPage.getByRole("button", { name: "Refresh spaces" }).click();
-    await adultPage.getByRole("button", { name: "Refresh shared routes" }).click();
+    await adultPage.getByRole("button", { name: "Check again" }).click();
     await expect(adultPage.getByRole("list", { name: "Shared routes" })).toContainText("Fictional loop");
     await adultPage.getByRole("button", { name: "Retry same route save" }).click();
     await expect(adultPage.getByText("Shared route saved.")).toBeVisible();
     expect((await space.collection("routes").get()).size).toBe(2);
     await adultPage.getByRole("button", { name: "Driving Logs", exact: true }).click();
     await adultPage.getByRole("button", { name: "Log a drive", exact: true }).click();
-    await adultPage.getByRole("button", { name: "Refresh routes for practice" }).click();
     await adultPage.getByLabel("Choose a saved route").selectOption({ label: "Fictional loop · Example park → Example library" });
     await adultPage.getByLabel("Practice date").fill("2026-10-31");
     await adultPage.getByLabel("Total minutes").fill("20");
@@ -151,7 +150,7 @@ test("a supervisor retries an uncertain save without duplication and the learner
     await expect(adultPage.getByText("Could not confirm the request.", { exact: false })).toBeVisible();
     await space.collection("members").doc(supervisor.uid).update({ active: false });
     await db.doc(`users/${supervisor.uid}/spaceLinks/${space.id}`).delete();
-    await adultPage.getByRole("button", { name: "Refresh spaces" }).click();
+    await adultPage.getByRole("button", { name: "Check again" }).click();
     await expect(adultPage.getByText(/pending save cannot be retried/)).toBeVisible();
     await adultPage.getByRole("button", { name: "Discard retry details" }).click();
     await adultPage.getByRole("button", { name: "Confirm discard" }).click();
@@ -191,7 +190,7 @@ test("learner can page through same-day practice without duplicates and loses ac
     await expect(page.getByRole("button", { name: "Load older drives" })).toHaveCount(0);
     await space.collection("members").doc(learner.uid).update({ active: false });
     await db.doc(`users/${learner.uid}/spaceLinks/${space.id}`).delete();
-    await page.getByRole("button", { name: "Refresh practice history" }).click();
+    await revisit(page, "Driving Logs");
     await expect(list.locator("li")).toHaveCount(0);
     await expect(page.getByLabel("Shared practice totals")).toHaveCount(0);
   } finally {
@@ -240,11 +239,6 @@ test("routes with the same name page separately for each learner and can be logg
     await page.getByRole("button", { name: "Load more routes for practice" }).click();
     await expect(routeSelect.locator("option")).toHaveCount(102);
     await routeSelect.selectOption(ids[100]);
-    await page.getByRole("button", { name: "Refresh routes for practice" }).click();
-    await expect(page.getByText("Route selection cleared.", { exact: false })).toBeVisible();
-    await expect(routeSelect).toHaveValue("");
-    await page.getByRole("button", { name: "Load more routes for practice" }).click();
-    await page.getByRole("button", { name: "Load more routes for practice" }).click();
     await routeSelect.selectOption(ids[100]);
     await page.getByLabel("Practice date").fill("2026-10-30");
     await page.getByLabel("Total minutes").fill("30");
@@ -260,10 +254,11 @@ test("routes with the same name page separately for each learner and can be logg
     await page.getByRole("button", { name: "Routes", exact: true }).click();
     await page.getByLabel("Route learner").selectOption({ label: "Paged routes learner · manager" });
     await expect(list.locator("li")).toHaveCount(50);
+    // Losing access: coming back to Routes drops that learner and their routes.
     await space.collection("members").doc(manager.uid).update({ active: false });
-    await page.getByRole("button", { name: "Load more saved routes" }).click();
-    await expect(list.locator("li")).toHaveCount(0);
-    await expect(page.getByText("Could not load shared routes.", { exact: false })).toBeVisible();
+    await revisit(page, "Routes");
+    await expect(page.getByLabel("Route learner").locator("option", { hasText: "Paged routes learner" })).toHaveCount(0);
+    await expect(list).not.toContainText("Example start");
   } finally {
     await context.close();
     await deleteApp(app);

@@ -4,6 +4,8 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { randomUUID } from "node:crypto";
 import { encodeRoutePolyline } from "../../src/app/routePolyline.js";
+// Pages reload when you come back to them; switch away and back to pick up changes made elsewhere.
+const revisit = async (page, name, via = "Dashboard") => { const nav = page.getByRole("navigation", { name: "Main navigation" }); await nav.getByRole("button", { name: via, exact: true }).click(); await nav.getByRole("button", { name, exact: true }).click(); };
 
 const password = "synthetic-password-123";
 // About 3 km of fictional road in the Augusta area.
@@ -99,7 +101,7 @@ test("a manager shares a route, another family saves and reports it, and a moder
     await expect(saverPage.getByText("Practice drive saved.")).toBeVisible();
     expect((await db.doc(`publicRoutes/${publicId}`).get()).data()).toMatchObject({ driveCount: 1, practicedCount: 1, saveCount: 1 });
     await nav(saverPage, "Community");
-    await saverPage.getByRole("button", { name: "Refresh", exact: true }).click();
+    await revisit(saverPage, "Community");
     await list.getByRole("button", { name: /Lakeside loop with four-way stops/ }).click();
     await expect(details.getByLabel("Community stats")).toContainText("Driven1 time");
     const rate = details.getByRole("region", { name: "Rate this route" });
@@ -153,14 +155,14 @@ test("a manager shares a route, another family saves and reports it, and a moder
     for (let index = 0; index < 21; index++) tipBatch.set(routeRef.collection("tips").doc(`synthetic-tip-${index}`), { text: `Queued tip ${index}`, reportCount: 1 });
     tipBatch.update(routeRef, { tipReportCount: 21, tipReportRevision: tipRevision + 1 });
     await tipBatch.commit();
-    await reports.getByRole("button", { name: "Refresh reports" }).click();
+    await revisit(modPage, "Community");
     await reports.getByRole("button", { name: "Load more reported tips" }).click();
     await expect(reports.getByRole("list", { name: "Reported tips" }).locator("li")).toHaveCount(21);
     const cleanupTips = db.batch();
     for (let index = 0; index < 21; index++) cleanupTips.delete(routeRef.collection("tips").doc(`synthetic-tip-${index}`));
     cleanupTips.update(routeRef, { tipReportCount: 0, tipReportRevision: tipRevision + 2 });
     await cleanupTips.commit();
-    await reports.getByRole("button", { name: "Refresh reports" }).click();
+    await revisit(modPage, "Community");
     await expect(reports).toContainText("No open reports.");
     // More than one page must be reviewed before the dismiss action is enabled.
     const revision = (await routeRef.get()).data().reportRevision ?? 0;
@@ -168,7 +170,7 @@ test("a manager shares a route, another family saves and reports it, and a moder
     for (let index = 0; index < 21; index++) reportBatch.set(routeRef.collection("reports").doc(`synthetic-${index}`), { reason: "other", note: `Report ${index}`, createdAt: new Date(Date.now() + index) });
     reportBatch.update(routeRef, { reportCount: 21, reportRevision: revision + 1 });
     await reportBatch.commit();
-    await reports.getByRole("button", { name: "Refresh reports" }).click();
+    await revisit(modPage, "Community");
     await expect(reports.getByRole("button", { name: "Dismiss reports" })).toBeDisabled();
     await reports.getByRole("button", { name: "Load more reports" }).click();
     await expect(reports).toContainText("Report 0");
@@ -176,11 +178,11 @@ test("a manager shares a route, another family saves and reports it, and a moder
     await reports.getByRole("button", { name: "Dismiss reports" }).click();
     await expect(reports).toContainText("No open reports.");
     await modPage.route("**/v1/moderation/reports", (route) => route.fulfill({ status: 503, body: "unavailable" }));
-    await reports.getByRole("button", { name: "Refresh reports" }).click();
+    await revisit(modPage, "Community");
     await expect(reports).toContainText("Could not load reports");
     await expect(reports).not.toContainText("No open reports.");
     await modPage.unroute("**/v1/moderation/reports");
-    await reports.getByRole("button", { name: "Refresh reports" }).click();
+    await revisit(modPage, "Community");
     await expect(reports).toContainText("No open reports.");
 
     // Family A stops sharing; it disappears for everyone, but B keeps its copy.
@@ -188,7 +190,7 @@ test("a manager shares a route, another family saves and reports it, and a moder
     if (!(await item.locator("details").evaluate((element) => element.open))) await item.locator("summary").click();
     await item.getByRole("button", { name: "Stop sharing" }).click();
     await expect(page.getByText("is no longer shared.", { exact: false })).toBeVisible();
-    await saverPage.getByRole("button", { name: "Refresh", exact: true }).click();
+    await revisit(saverPage, "Community");
     await saverPage.getByRole("group", { name: "Filter by skill" }).getByRole("button", { name: "All" }).click();
     await expect(list.getByText("Lakeside loop with four-way stops")).toHaveCount(0);
     expect((await spaceB.collection("routes").doc(saved[0].id).get()).exists).toBe(true);

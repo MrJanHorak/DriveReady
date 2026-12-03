@@ -63,7 +63,7 @@ test("dashboard shows hours, recent drives and coverage, and Log a drive saves s
     await page.getByLabel("Practice date").fill("2026-11-02");
     await page.getByLabel("Total minutes").fill("30");
     await page.getByLabel("Night minutes").fill("0");
-    await page.getByRole("group", { name: /Skills practised/ }).getByLabel("Roundabouts").check();
+    await page.getByRole("group", { name: /Skills practiced/ }).getByLabel("Roundabouts").check();
     await page.getByRole("group", { name: /Roads and conditions/ }).getByLabel("Highway").check();
     await page.getByRole("button", { name: "Save shared practice" }).click();
     await expect(page.getByText("Practice drive saved.")).toBeVisible();

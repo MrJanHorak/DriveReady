@@ -137,7 +137,7 @@ export default function SharedDashboard({ uid, spaces, blocked, onNavigate, onLo
       <Card className="flex min-w-0 flex-col overflow-hidden" aria-label="Recent drives">
         <CardHeader title="Recent drives" subtitle={drives.length ? `Last ${Math.min(drives.length, 5)} supervised sessions` : "No drives logged yet"} action={<button type="button" className="flex items-center gap-1 text-xs font-medium text-[#0C7A8D] hover:underline" onClick={() => onNavigate("logs")}>View all <ChevronRight size={12} aria-hidden="true" /></button>} />
         {state === "loading" && <p className="px-5 pb-5 text-sm text-muted-foreground">Loading practice…</p>}
-        {state === "ready" && !drives.length && <div className="flex flex-1 flex-col items-start gap-3 px-5 pb-5 text-sm text-muted-foreground"><p>When a supervisor logs a drive, it appears here with its route and the skills practised.</p>{canRecord && <button type="button" className={ghostButton} disabled={blocked} onClick={() => onLogDrive(selected)}><Plus size={14} aria-hidden="true" /> Log the first drive</button>}</div>}
+        {state === "ready" && !drives.length && <div className="flex flex-1 flex-col items-start gap-3 px-5 pb-5 text-sm text-muted-foreground"><p>When a supervisor logs a drive, it appears here with its route and the skills practiced.</p>{canRecord && <button type="button" className={ghostButton} disabled={blocked} onClick={() => onLogDrive(selected)}><Plus size={14} aria-hidden="true" /> Log the first drive</button>}</div>}
         {drives.length > 0 && <ul className="divide-y divide-border/60 border-t border-border lg:hidden" aria-label="Recent drives list">{drives.slice(0, 5).map((drive) => {
           const tags = [...(drive.practicedSkills ?? []), ...(drive.practicedConditions ?? [])];
           return <li key={drive.id} className="space-y-1.5 px-5 py-3.5">
@@ -148,7 +148,7 @@ export default function SharedDashboard({ uid, spaces, blocked, onNavigate, onLo
         })}</ul>}
         {drives.length > 0 && <div className="hidden flex-1 overflow-x-auto lg:block">
           <table className="w-full text-sm">
-            <thead><tr className="border-y border-border bg-muted/50">{["Date", "Route", "Duration", "Practised"].map((h) => <th key={h} scope="col" className="px-5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>{h}</th>)}</tr></thead>
+            <thead><tr className="border-y border-border bg-muted/50">{["Date", "Route", "Duration", "Practiced"].map((h) => <th key={h} scope="col" className="px-5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>{h}</th>)}</tr></thead>
             <tbody>{drives.slice(0, 5).map((drive) => {
               const tags = [...(drive.practicedSkills ?? []), ...(drive.practicedConditions ?? [])];
               return <tr key={drive.id} className="border-b border-border/60 transition-colors hover:bg-muted/40">
@@ -164,11 +164,11 @@ export default function SharedDashboard({ uid, spaces, blocked, onNavigate, onLo
     </div>
 
     {state === "ready" && <Card aria-label="Practice coverage">
-      <CardHeader divided title="Practice coverage" subtitle="What’s been practised so far — exposure, not mastery" action={nextSkill ? <span className="hidden text-right text-xs text-muted-foreground sm:block">Something new to try: <strong className="text-foreground">{nextSkill}</strong></span> : undefined} />
+      <CardHeader divided title="Practice coverage" subtitle="What’s been practiced so far — exposure, not mastery" action={nextSkill ? <span className="hidden text-right text-xs text-muted-foreground sm:block">Something new to try: <strong className="text-foreground">{nextSkill}</strong></span> : undefined} />
       <div className="grid gap-5 p-5 md:grid-cols-2">
         {[{ title: "Skills", items: coverage.skills }, { title: "Roads and conditions", items: coverage.conditions }].map((group) => <div key={group.title}>
           <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>{group.title}</h3>
-          <ul className="flex flex-wrap gap-1.5">{group.items.map((item) => <li key={item.label} className="relative" title={item.count ? `${item.count} ${item.count === 1 ? "drive" : "drives"}` : "Not practised yet"}><SkillTag label={item.label} count={item.count} muted={!item.count} /><span className="sr-only">{item.count ? `, ${item.count} ${item.count === 1 ? "drive" : "drives"}` : ", not practised yet"}</span></li>)}</ul>
+          <ul className="flex flex-wrap gap-1.5">{group.items.map((item) => <li key={item.label} className="relative" title={item.count ? `${item.count} ${item.count === 1 ? "drive" : "drives"}` : "Not practiced yet"}><SkillTag label={item.label} count={item.count} muted={!item.count} /><span className="sr-only">{item.count ? `, ${item.count} ${item.count === 1 ? "drive" : "drives"}` : ", not practiced yet"}</span></li>)}</ul>
         </div>)}
       </div>
     </Card>}

@@ -82,7 +82,7 @@ test("supervisors can delete drives and routes, leave a space, and the manager c
     await confirm.fill("Casey Delete");
     await remove.click();
     await expect(page.getByText("Casey Delete’s space was deleted.")).toBeVisible();
-    await expect(page.getByText("0 spaces")).toBeVisible();
+    await expect(page.getByText("0 learners", { exact: true })).toBeVisible();
     expect((await space.get()).exists).toBe(false);
     expect((await space.collection("drives").get()).size).toBe(0);
     for (const user of [manager, supervisor]) expect((await db.doc(`users/${user.uid}/spaceLinks/${space.id}`).get()).exists).toBe(false);

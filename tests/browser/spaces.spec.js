@@ -2,6 +2,8 @@ import { test, expect } from "@playwright/test";
 import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+// Pages reload when you come back to them; switch away and back to pick up changes made elsewhere.
+const revisit = async (page, name, via = "Dashboard") => { const nav = page.getByRole("navigation", { name: "Main navigation" }); await nav.getByRole("button", { name: via, exact: true }).click(); await nav.getByRole("button", { name, exact: true }).click(); };
 
 test("manager, invited supervisor and learner can join only the intended space", async ({ browser }) => {
   if (process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8080" || process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9099") throw new Error("Local emulators are required.");
@@ -27,7 +29,7 @@ test("manager, invited supervisor and learner can join only the intended space",
       await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("type", "password");
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "People & access", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Shared spaces · local emulator only" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Your learner spaces" })).toBeVisible();
       return page;
     }
     const manager = await login(emails[0]);
@@ -74,7 +76,7 @@ test("manager, invited supervisor and learner can join only the intended space",
     await manager.getByRole("button", { name: "Keep invitation" }).click();
     await manager.getByRole("button", { name: `Cancel invitation for ${emails[3]}` }).click();
     await manager.getByRole("button", { name: "Confirm cancellation" }).click();
-    await expect(manager.getByText("Invitation cancelled.")).toBeVisible();
+    await expect(manager.getByText("Invitation canceled.")).toBeVisible();
     await expect(manager.getByRole("list", { name: "Pending invitations" })).not.toContainText(emails[3]);
     await review(outsider, cancelledInvite);
     await expectRefused(outsider);
@@ -84,7 +86,7 @@ test("manager, invited supervisor and learner can join only the intended space",
       if (role === "supervisor") supervisor = page;
       await review(page, invite);
       await expect(page.getByText(`Invitation to First learner’s space as ${role}.`, { exact: false })).toBeVisible();
-      await expect(page.getByText("0 spaces", { exact: true })).toBeVisible();
+      await expect(page.getByText("0 learners", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Accept invitation" }).click();
       await expect(page.getByText("Invitation accepted.")).toBeVisible();
       const list = page.getByRole("list", { name: "Shared spaces" });
@@ -96,7 +98,7 @@ test("manager, invited supervisor and learner can join only the intended space",
       await expect(page.getByRole("list", { name: "Pending invitations" })).toHaveCount(0);
     }
     const pending = await makeInvite(emails[3], "supervisor");
-    await manager.getByRole("button", { name: "Refresh people" }).click();
+    await revisit(manager, "People & access");
     const people = manager.getByRole("list", { name: "People with access" });
     await expect(people).toContainText(`${emails[1]} · supervisor`);
     await expect(people).toContainText(`${emails[2]} · learner`);
@@ -110,8 +112,8 @@ test("manager, invited supervisor and learner can join only the intended space",
     await expect(people).not.toContainText(emails[1]);
     await expect(people).toContainText(emails[2]);
     await expect(manager.getByLabel("Link to send")).toHaveCount(0);
-    await supervisor.getByRole("button", { name: "Refresh spaces" }).click();
-    await expect(supervisor.getByText("0 spaces", { exact: true })).toBeVisible();
+    await revisit(supervisor, "People & access");
+    await expect(supervisor.getByText("0 learners", { exact: true })).toBeVisible();
     await review(outsider, pending);
     await expectRefused(outsider);
   } finally {
@@ -134,7 +136,7 @@ test("pending shared operations block conflicting navigation", async ({ browser 
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "People & access", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Shared spaces · local emulator only" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Your learner spaces" })).toBeVisible();
     let reached;
     let pending = new Promise((resolve) => { reached = resolve; });
     let gate = new Promise((resolve) => { release = resolve; });

@@ -55,7 +55,7 @@ test("supervisors set a starting point, find routes near them, and learners see 
     await expect(page.getByText("Saved. Everyone in Pat Example's space sees these suggestions.")).toBeVisible();
 
     await page.getByRole("button", { name: "Use my location" }).click();
-    await expect(page.getByText("Practising around", { exact: false }).first()).toBeVisible();
+    await expect(page.getByText("Practicing around", { exact: false }).first()).toBeVisible();
     await expect(page.getByText("Near my current location").first()).toBeVisible();
 
     // The suggested community search opens near the saved location.
@@ -76,7 +76,7 @@ test("supervisors set a starting point, find routes near them, and learners see 
     await signIn(learnerPage, learner.email);
     await nav(learnerPage, "Where to start");
     await expect(learnerPage.getByRole("heading", { name: "Ideas to try with your supervisor" })).toBeVisible();
-    await expect(learnerPage.getByLabel("Starting point")).toContainText("Starting point: Has practised in a parking lot");
+    await expect(learnerPage.getByLabel("Starting point")).toContainText("Starting point: Has practiced in a parking lot");
     await expect(learnerPage.getByLabel("Starting point")).toContainText("Rain");
     await expect(learnerPage.getByRole("button", { name: "Save starting point" })).toHaveCount(0);
 

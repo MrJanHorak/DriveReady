@@ -60,7 +60,6 @@ test("a new learner uses a drawn route before a drive can be logged", async ({ b
     await legacyRoute.set({ name: "Older route", start: "Old start", destination: "Old end", createdByUid: manager.uid });
     await page.getByRole("button", { name: "Driving Logs", exact: true }).click();
     await page.getByRole("button", { name: "Log a drive", exact: true }).click();
-    await page.getByRole("button", { name: "Refresh routes for practice" }).click();
     await expect(page.getByLabel("Choose a saved route").locator(`option[value="${legacyRoute.id}"]`)).toHaveAttribute("disabled", "");
     await page.getByLabel("Practice date").fill("2026-11-04");
     await page.getByLabel("Total minutes").fill("35");

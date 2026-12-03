@@ -3,6 +3,8 @@ import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { randomUUID } from "node:crypto";
+// Pages reload when you come back to them; switch away and back to pick up changes made elsewhere.
+const revisit = async (page, name, via = "Dashboard") => { const nav = page.getByRole("navigation", { name: "Main navigation" }); await nav.getByRole("button", { name: via, exact: true }).click(); await nav.getByRole("button", { name, exact: true }).click(); };
 
 const password = "synthetic-password-123";
 const roadPolyline = "_p~iF~ps|U_ulLnnqC_mqNvxq`@";
@@ -83,7 +85,7 @@ test("a learner suggests a route, the manager approves it, and the learner refle
     await expect(managerPage.getByLabel("Choose a saved route").locator(`option[value="${schoolLoop.id}"]`)).not.toHaveAttribute("disabled", "");
 
     // The learner sees both outcomes and adds a reflection to the drive.
-    await page.getByRole("button", { name: "Refresh shared routes" }).click();
+    await revisit(page, "Routes");
     const declined = routes.locator(":scope > li").filter({ hasText: "Interstate idea" });
     await expect(declined).toContainText("Not approved");
     await declined.locator("summary").click();

@@ -11,18 +11,18 @@ export const START_STAGES = [
     skills: ["Starting and stopping", "Turns", "Mirror and blind-spot checks"], conditions: ["Light traffic"], communityLevel: 1,
     tips: [
       "Before moving, set the seat, mirrors and steering wheel together and find the lights, wipers and hazard switch.",
-      "Practise gentle braking to a stop at a chosen line, then smooth starts.",
+      "Practice gentle braking to a stop at a chosen line, then smooth starts.",
       "Keep the first drive short and end on something that went well.",
     ],
   },
   {
-    id: "lot", answer: "A few times in a parking lot", summary: "Has practised in a parking lot",
+    id: "lot", answer: "A few times in a parking lot", summary: "Has practiced in a parking lot",
     place: "Quiet residential streets", minutes: "About 30 minutes", when: "Daylight, light traffic",
     skills: ["Turns", "Intersections", "Speed control", "Parking"], conditions: ["Residential roads", "Light traffic"], communityLevel: 1,
     tips: [
       "Talk through stop signs and right-of-way before the drive.",
       "Agree on simple, early directions: \"At the next stop sign, turn right.\"",
-      "Practise holding a steady speed below the limit.",
+      "Practice holding a steady speed below the limit.",
     ],
   },
   {
@@ -30,7 +30,7 @@ export const START_STAGES = [
     place: "Busier local roads", minutes: "30–45 minutes", when: "Moderate traffic, daylight",
     skills: ["Lane changes", "Intersections", "Following distance", "Backing up"], conditions: ["City traffic", "Light traffic"], communityLevel: 2,
     tips: [
-      "Practise mirror, signal, blind-spot check before each lane change.",
+      "Practice mirror, signal, blind-spot check before each lane change.",
       "Count a following gap of at least three seconds behind the car ahead.",
       "Pick a route with a few left turns at traffic lights.",
     ],
@@ -40,7 +40,7 @@ export const START_STAGES = [
     place: "Highways, roundabouts and new conditions", minutes: "45–60 minutes", when: "Add traffic, rain and night driving gradually, one at a time",
     skills: ["Highway merging", "Roundabouts", "Following distance", "Lane changes"], conditions: ["Highway", "Heavy traffic", "Rural roads", "Rain", "Night driving"], communityLevel: 0,
     tips: [
-      "Practise merging at a quieter time of day first.",
+      "Practice merging at a quieter time of day first.",
       "Try a familiar route at dusk before a first full night drive.",
       "Add one new condition at a time rather than several at once.",
     ],
@@ -53,9 +53,9 @@ export const MAX_FOCUS = 6;
 
 export const stageById = (id) => START_STAGES.find((stage) => stage.id === id) ?? null;
 
-/** Everything the learner has practised so far, from logged drives.
+/** Everything the learner has practiced so far, from logged drives.
  * @param {{ practicedSkills?: string[], practicedConditions?: string[] }[]} [drives] */
-export function practised(drives = []) {
+export function practiced(drives = []) {
   const skills = new Set(), conditions = new Set();
   for (const drive of drives) {
     for (const item of drive.practicedSkills ?? []) skills.add(item);
@@ -75,7 +75,7 @@ const unique = (items) => [...new Set(items)];
 export function nextDriveIdeas({ stage: stageId = "", focus = [], drives = [] } = {}) {
   const stage = stageById(stageId) ?? START_STAGES[0];
   const index = START_STAGES.indexOf(stage);
-  const done = practised(drives);
+  const done = practiced(drives);
   const focusSkills = focus.filter((item) => PRACTICE_SKILLS.includes(item));
   const focusConditions = focus.filter((item) => PRACTICE_CONDITIONS.includes(item));
   const skills = unique([...focusSkills, ...stage.skills]).slice(0, 4);

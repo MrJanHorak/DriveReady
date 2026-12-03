@@ -5,6 +5,8 @@ import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { createLocalSharedGateway } from "../../server/localSharedGateway.mjs";
+// Pages reload when you come back to them; switch away and back to pick up changes made elsewhere.
+const revisit = async (page, name, via = "Dashboard") => { const nav = page.getByRole("navigation", { name: "Main navigation" }); await nav.getByRole("button", { name: via, exact: true }).click(); await nav.getByRole("button", { name, exact: true }).click(); };
 
 test("shared edits retry safely, reject stale changes and remain visible to the learner", async ({ browser }) => {
   if (process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8080" || process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9099") throw new Error("Local emulators are required.");
@@ -54,16 +56,14 @@ test("shared edits retry safely, reject stale changes and remain visible to the 
     await authorPage.getByLabel("Shared practice notes").fill("Author correction");
     await authorPage.getByRole("button", { name: "Save practice changes" }).click();
     await expect(authorPage.getByText("Could not confirm the request.", { exact: false })).toBeVisible();
-    await authorPage.getByRole("button", { name: "Refresh spaces" }).click();
-    await authorPage.getByRole("button", { name: "Refresh practice history" }).click();
+    await authorPage.getByRole("button", { name: "Check again" }).click();
     await authorPage.getByRole("button", { name: "Retry same practice save" }).click();
     await expect(authorPage.getByText("Practice changes saved.")).toBeVisible();
     expect((await drive.get()).data().revision).toBe(1);
     await managerPage.getByRole("button", { name: "Save practice changes" }).click();
     await expect(managerPage.getByText("Drive changed on another device.")).toBeVisible();
     expect((await drive.get()).data().notes).toBe("Author correction");
-    await managerPage.getByRole("button", { name: "Refresh spaces" }).click();
-    await managerPage.getByRole("button", { name: "Refresh practice history" }).click();
+    await revisit(managerPage, "Driving Logs");
     await managerPage.getByRole("button", { name: "Discard retry details" }).click();
     await managerPage.getByRole("button", { name: "Confirm discard" }).click();
     await managerPage.getByRole("button", { name: "Cancel editing" }).click();
@@ -80,7 +80,7 @@ test("shared edits retry safely, reject stale changes and remain visible to the 
     await managerPage.getByLabel("Shared practice notes").fill("Unsaved previous learner notes");
     await space.collection("members").doc(manager.uid).update({ active: false });
     await db.doc(`users/${manager.uid}/spaceLinks/${space.id}`).delete();
-    await managerPage.getByRole("button", { name: "Refresh spaces" }).click();
+    await revisit(managerPage, "Driving Logs");
     await expect(managerPage.getByLabel("Practice learner")).toHaveValue(otherSpace.id);
     await expect(managerPage.getByLabel("Shared practice notes")).toHaveCount(0);
     await expect(managerPage.getByText("Editing practice from", { exact: false })).toHaveCount(0);

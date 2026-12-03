@@ -10,7 +10,7 @@ import { stageById } from "./startGuide";
 import { STATE_CHOICES, ruleFor, spaceState } from "./stateRules";
 import { Compass, X } from "lucide-react";
 import type { TimerDraft } from "./DriveTimer";
-import { Copy, Link2, Plus, RefreshCw, Share2 } from "lucide-react";
+import { Copy, Link2, Plus, Share2 } from "lucide-react";
 import { Badge, Card, CardHeader, dangerButton, ghostButton, heading, mono, primaryButton } from "./design";
 import { inviteLink, parseInvite, savePendingInvite } from "./inviteLink";
 import { usePendingInvite } from "./usePendingInvite";
@@ -24,7 +24,6 @@ type Preview = { learnerName: string; role: string; expiresAt: number };
 type Member = { uid: string; role: string; email: string };
 type Invitation = { id: string; recipientEmail: string; role: string; expiresAt: number };
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
-const button = "rounded-lg border border-border bg-card px-3 py-2 text-sm disabled:opacity-50";
 
 function Avatar({ text, small = false }: { text: string; small?: boolean }) {
   const initial = text.trim().charAt(0).toUpperCase() || "?";
@@ -69,6 +68,8 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
   const [dashboardSpace, setDashboardSpace] = useState("");
   const [communityRequest, setCommunityRequest] = useState<CommunityRequest | null>(null);
   const [hideStartCard, setHideStartCard] = useState(() => readFlag(() => window.localStorage, hideCardKey(uid)));
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
   const landing = useRef(page);
   useEffect(() => { landing.current = page; }, [page]);
   const [confirmDelete, setConfirmDelete] = useState("");
@@ -86,18 +87,31 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
     try {
       const found = await readSharedSpaces(uid) as Space[];
       if (!alive.current || request !== generation.current) return false;
-      setSpaces(found);
+      setSpaces(found); setLoadFailed(false);
       maybeLandOnStart(found);
       setSelected((current) => found.some((item) => item.id === current && item.role === "manager") ? current : found.find((item) => item.role === "manager")?.id ?? "");
       setUncertain(false);
       return true;
     } catch {
       if (!alive.current || request !== generation.current) return false;
-      setSpaces([]); setSelected(""); setStatus(sharedAccessDemo ? "Could not load shared spaces. Check the local emulators and refresh." : "Could not load shared spaces. Check your connection and refresh.");
+      setSpaces([]); setSelected(""); setLoadFailed(true); setStatus(sharedAccessDemo ? "Could not load learner spaces. Check the local emulators." : "Could not load learner spaces. Check your connection.");
       return false;
     }
   }, [uid, verified]);
   useEffect(() => { void refresh(); }, [refresh]);
+  // Pages keep themselves current: switching pages, or coming back to the tab after
+  // a while, reloads what's shown, so nobody needs a Refresh button.
+  const firstPage = useRef(true);
+  useEffect(() => { if (firstPage.current) { firstPage.current = false; return; } setRefreshKey((value) => value + 1); }, [page]);
+  useEffect(() => {
+    let hiddenAt = 0;
+    const changed = () => {
+      if (document.visibilityState === "hidden") hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 30_000) setRefreshKey((value) => value + 1);
+    };
+    document.addEventListener("visibilitychange", changed);
+    return () => document.removeEventListener("visibilitychange", changed);
+  }, []);
   // Once per browser tab: someone new, with no learner space yet, who opens the app to
   // the Dashboard starts at "Where to start" instead. (With a learner but no drives,
   // the Dashboard shows the "Ideas for your next drive" card.)
@@ -168,47 +182,53 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
       if (!alive.current) return;
       // A refusal with a reason changed nothing, so the page stays usable.
       if ((error as { rejected?: boolean })?.rejected) setStatus((error as Error).message);
-      else { setUncertain(true); setStatus("Could not confirm the request. Refresh spaces and check the result before trying again."); }
+      else { setUncertain(true); setStatus("Could not confirm the request. Check the latest information before trying again."); }
     }
     finally { busyRef.current = false; if (alive.current) setBusy(false); onBusyChange(false); }
   }
   const blocked = busy || disabled || !verified || uncertain;
+  function checkAgain() { setStatus(""); void refreshMembers(); void refreshInvitations(); setRefreshKey((value) => value + 1); }
+  useEffect(() => {
+    if (!refreshKey || busyRef.current) return;
+    void refresh();
+    if (page === "shared" && !uncertain) { void refreshMembers(); void refreshInvitations(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
   const onDashboard = page === "dashboard";
   const managed = spaces.filter((space) => space.role === "manager");
   const current = managed.find((space) => space.id === selected);
   return <section>
-    <h3 className="sr-only">{sharedAccessDemo ? "Shared spaces · local emulator only" : "Shared spaces"}</h3>
+    <h3 className="sr-only">Learner spaces</h3>
     {!verified && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{sharedAccessDemo ? "Verify your email in the emulator to use this test." : "Verify your email under Account to add learners or accept invitations."}</p>}
-    {status && <p role="status" className="mb-3 rounded-lg bg-[#E4EFF2] p-3 text-sm text-[#095969]">{status}</p>}
-    {page !== "shared" && page !== "community" && page !== "start" && <div className="mb-3 flex items-center justify-end gap-2 text-xs" hidden={onDashboard && spaces.length > 0}><button type="button" disabled={busy || disabled || !verified} className={button} onClick={() => { setStatus(""); void refresh(); void refreshMembers(); void refreshInvitations(); }}>Refresh spaces</button><span className="text-sm">{spaces.length} {spaces.length === 1 ? "space" : "spaces"}</span></div>}
+    {status && <p role="status" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[#E4EFF2] p-3 text-sm text-[#095969]">{status}{(uncertain || loadFailed) && <button type="button" className="font-semibold underline" disabled={busy} onClick={checkAgain}>Check again</button>}</p>}
     {spaces.length === 0 && page !== "shared" && page !== "community" && page !== "start" && <p className="mt-3 text-sm">Add a learner in <button type="button" className="text-[#0C7A8D] underline" onClick={() => onNavigate("shared")}>People &amp; access</button> to get started.</p>}
     <Suspense fallback={<p role="status">Loading…</p>}>
     {page === "start" && <WhereToStart uid={uid} spaces={spaces.filter((space) => !space.deleting)} blocked={blocked} run={run} onNavigate={onNavigate} preferredSpace={dashboardSpace} onSelect={setDashboardSpace} onPlanSaved={refresh} onFindRoutes={(request) => { setCommunityRequest({ ...request, nonce: crypto.randomUUID() }); onNavigate("community"); }} />}
     {onDashboard && spaces.length > 0 && !hideStartCard && (() => {
       const stage = stageById((spaces.find((space) => space.id === dashboardSpace) ?? spaces[0])?.startPlan?.stage ?? "");
-      return <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-[#0C7A8D]/20 bg-[#F4FAFB] px-4 py-3" aria-label="Ideas for your next drive">
-        <Compass size={18} className="text-[#0C7A8D]" aria-hidden="true" />
-        <p className="min-w-0 flex-1 text-sm"><strong>Ideas for your next drive.</strong> <span className="text-muted-foreground">{stage ? `Next step from "${stage.summary.toLowerCase()}": ${stage.place.toLowerCase()}.` : "Pick a starting point to get suggestions and nearby routes."}</span></p>
-        <button type="button" className={ghostButton} onClick={() => onNavigate("start")}>Where to start</button>
-        <button type="button" className="rounded-md p-1 text-muted-foreground hover:bg-muted" aria-label="Hide these ideas" onClick={() => { writeFlag(() => window.localStorage, hideCardKey(uid)); setHideStartCard(true); }}><X size={15} aria-hidden="true" /></button>
+      return <div className="relative mb-5 flex flex-col gap-3 rounded-2xl border border-[#0C7A8D]/20 bg-[#F4FAFB] py-3 pl-4 pr-11 sm:flex-row sm:items-center sm:pr-12" aria-label="Ideas for your next drive">
+        <div className="flex min-w-0 flex-1 items-start gap-3"><Compass size={18} className="mt-0.5 flex-shrink-0 text-[#0C7A8D]" aria-hidden="true" />
+        <p className="min-w-0 text-sm"><strong>Ideas for your next drive.</strong> <span className="text-muted-foreground">{stage ? `Next step from "${stage.summary.toLowerCase()}": ${stage.place.toLowerCase()}.` : "Pick a starting point to get suggestions and nearby routes."}</span></p></div>
+        <button type="button" className={`${ghostButton} self-start sm:self-auto`} onClick={() => onNavigate("start")}>Where to start</button>
+        <button type="button" className="absolute right-2 top-2 rounded-md p-1.5 text-muted-foreground hover:bg-muted sm:top-1/2 sm:-translate-y-1/2" aria-label="Hide these ideas" onClick={() => { writeFlag(() => window.localStorage, hideCardKey(uid)); setHideStartCard(true); }}><X size={15} aria-hidden="true" /></button>
       </div>;
     })()}
     {onDashboard && <SharedDashboard uid={uid} spaces={spaces} blocked={blocked} onNavigate={onNavigate} preferredSpace={dashboardSpace} onSelect={setDashboardSpace} onLogDrive={(spaceId, draft) => { setLogRequest({ spaceId, nonce: crypto.randomUUID(), draft }); onNavigate("logs"); }} />}
-    {(page === "logs" || visited.has("logs")) && <div hidden={page !== "logs"}><SharedPractice uid={uid} spaces={spaces} blocked={blocked} run={run} createdRoute={createdRoute} logRequest={logRequest} visible={page === "logs"} routesVersion={routesVersion} onCreateRoute={(spaceId) => { onNavigate("routes"); setRouteRequest({ spaceId, nonce: crypto.randomUUID() }); }} /></div>}
-    {(page === "routes" || visited.has("routes")) && <div hidden={page !== "routes"}><SharedRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} createRequest={routeRequest} activePage={page === "routes"} onDeleted={() => setRoutesVersion((value) => value + 1)} onCreated={(spaceId, routeId) => { setRoutesVersion((value) => value + 1); if (routeRequest?.spaceId === spaceId) { setCreatedRoute({ spaceId, routeId, nonce: crypto.randomUUID() }); setRouteRequest(null); onNavigate("logs"); } }} /></div>}
-    {(page === "community" || visited.has("community")) && <div hidden={page !== "community"}><CommunityRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} active={page === "community"} request={communityRequest} onSaved={() => setRoutesVersion((value) => value + 1)} /></div>}
+    {(page === "logs" || visited.has("logs")) && <div hidden={page !== "logs"}><SharedPractice uid={uid} spaces={spaces} blocked={blocked} run={run} refreshKey={refreshKey} createdRoute={createdRoute} logRequest={logRequest} visible={page === "logs"} routesVersion={routesVersion} onCreateRoute={(spaceId) => { onNavigate("routes"); setRouteRequest({ spaceId, nonce: crypto.randomUUID() }); }} /></div>}
+    {(page === "routes" || visited.has("routes")) && <div hidden={page !== "routes"}><SharedRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} refreshKey={refreshKey} createRequest={routeRequest} activePage={page === "routes"} onDeleted={() => setRoutesVersion((value) => value + 1)} onCreated={(spaceId, routeId) => { setRoutesVersion((value) => value + 1); if (routeRequest?.spaceId === spaceId) { setCreatedRoute({ spaceId, routeId, nonce: crypto.randomUUID() }); setRouteRequest(null); onNavigate("logs"); } }} /></div>}
+    {(page === "community" || visited.has("community")) && <div hidden={page !== "community"}><CommunityRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} refreshKey={refreshKey} active={page === "community"} request={communityRequest} onSaved={() => setRoutesVersion((value) => value + 1)} /></div>}
     </Suspense>
     {page === "shared" && <div className="space-y-5">
     {invite && <div className="rounded-2xl border border-[#0C7A8D]/30 bg-[#E4EFF2] p-5 text-sm text-[#095969]" role="region" aria-label="Invitation">
       {!verified ? <><p><strong>You’ve been invited to a learner’s space.</strong> Verify your email under Account first, then come back here to review the invitation.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={ghostButton} onClick={() => onNavigate("account")}>Go to Account</button><button type="button" className={ghostButton} onClick={() => savePendingInvite(null)}>Dismiss</button></div></>
       : preview?.key === inviteKey && preview.state === "ready" && preview.details ? <><p className="text-base font-bold" style={heading}>Invitation to {preview.details.learnerName}’s space as {preview.details.role}.</p><p className="mt-1">Once you join, you’ll see {preview.details.learnerName}’s routes, drives and shared notes{preview.details.role === "supervisor" ? ", and you can log drives" : ""}. Access begins only after you accept.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={primaryButton} disabled={blocked} onClick={() => { const accepted = invite; const name = preview.details?.learnerName ?? ""; void run(async () => { await sharedAccessRequest(uid, "acceptInvitation", { spaceId: accepted.spaceId, token: accepted.token }); savePendingInvite(null); const loaded = await refresh(); setStatus(loaded ? `Invitation accepted. You can now see ${name}’s routes and drives.` : "Invitation accepted, but the list could not refresh."); }); }}>Accept invitation</button><button type="button" className={ghostButton} disabled={busy} onClick={() => savePendingInvite(null)}>Not now</button></div><p className="mt-2 text-xs">“Not now” only closes this; the link keeps working until it expires.</p></>
-      : preview?.key === inviteKey && preview.state === "failed" ? <><p><strong>This invitation can’t be used with this account.</strong> It may have expired (links last 48 hours), been cancelled or already used, or been sent to a different email address. Ask the managing supervisor for a new link.</p><div className="mt-3"><button type="button" className={ghostButton} onClick={() => savePendingInvite(null)}>Dismiss</button></div></>
+      : preview?.key === inviteKey && preview.state === "failed" ? <><p><strong>This invitation can’t be used with this account.</strong> It may have expired (links last 48 hours), been canceled or already used, or been sent to a different email address. Ask the managing supervisor for a new link.</p><div className="mt-3"><button type="button" className={ghostButton} onClick={() => savePendingInvite(null)}>Dismiss</button></div></>
       : <p>Checking your invitation…</p>}
     </div>}
 
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
       <Card className="min-w-0" aria-label="Your learner spaces">
-        <CardHeader title="Learner spaces" subtitle={`${spaces.length} ${spaces.length === 1 ? "space" : "spaces"}`} divided action={<button type="button" disabled={busy || disabled || !verified} className={ghostButton} aria-label="Refresh spaces" onClick={() => { setStatus(""); void refresh(); void refreshMembers(); void refreshInvitations(); }}><RefreshCw size={14} aria-hidden="true" /><span className="hidden sm:inline">Refresh</span></button>} />
+        <CardHeader title="Learner spaces" subtitle={`${spaces.length} ${spaces.length === 1 ? "learner" : "learners"}`} divided />
         {spaces.length > 0 ? <ul className="divide-y divide-border" aria-label="Shared spaces">{spaces.map((space) => <li key={space.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
           <Avatar text={space.learnerName} />
           <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{space.learnerName}<span className="sr-only"> · </span></p><p className="mt-0.5"><RoleBadge role={space.role} /></p></div>
@@ -247,9 +267,9 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
       })()}
       <div className="grid grid-cols-1 lg:grid-cols-2 lg:divide-x lg:divide-border">
         <div className="min-w-0 px-5 py-4">
-          <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold" style={heading}>People with access</h3><button type="button" className={ghostButton} disabled={busy || disabled || !verified} onClick={() => void refreshMembers()}>Refresh people</button></div>
+          <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold" style={heading}>People with access</h3></div>
           <p className="mt-1 text-xs text-muted-foreground">Emails are from when each person joined and may have changed.</p>
-          {membersError && <p role="status" className="mt-2 text-sm text-red-800">Could not load people. Refresh and try again.</p>}
+          {membersError && <p role="status" className="mt-2 text-sm text-red-800">Could not load people. <button type="button" className="underline" disabled={busy} onClick={() => void refreshMembers()}>Try again</button></p>}
           <ul aria-label="People with access" className="mt-2 divide-y divide-border">{members.map((member) => <li key={member.uid} className="flex flex-wrap items-center gap-3 py-2.5">
             <Avatar text={member.email || "?"} small />
             <div className="min-w-0 flex-1"><p className="truncate text-sm">{member.email || `Account ${member.uid}`}<span className="sr-only"> · </span></p><p className="mt-0.5"><RoleBadge role={member.role} /></p></div>
@@ -281,16 +301,16 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
             </div>
           </div>}
 
-          <div className="mt-5 flex items-center justify-between gap-2"><h3 className="text-sm font-bold" style={heading}>Pending invitations</h3><button type="button" className={ghostButton} disabled={busy || disabled || !verified} onClick={() => void refreshInvitations()}>Refresh invitations</button></div>
-          <p className="mt-1 text-xs text-muted-foreground">Not yet accepted, cancelled or expired. Links can’t be shown again; cancel a lost one and create a new one.</p>
-          {invitationError && <p role="status" className="mt-2 text-sm text-red-800">Could not load invitations. Refresh or try loading more again.</p>}
+          <div className="mt-5 flex items-center justify-between gap-2"><h3 className="text-sm font-bold" style={heading}>Pending invitations</h3></div>
+          <p className="mt-1 text-xs text-muted-foreground">Not yet accepted, canceled or expired. Links can’t be shown again; cancel a lost one and create a new one.</p>
+          {invitationError && <p role="status" className="mt-2 text-sm text-red-800">Could not load invitations. <button type="button" className="underline" disabled={busy} onClick={() => void refreshInvitations()}>Try again</button></p>}
           {!invitationError && invitations.length === 0 && <p className="mt-2 text-sm text-muted-foreground">None.</p>}
           <ul aria-label="Pending invitations" className="mt-2 divide-y divide-border">{invitations.map((item) => <li key={item.id} className="flex flex-wrap items-center gap-3 py-2.5">
             <div className="min-w-0 flex-1"><p className="truncate text-sm">{item.recipientEmail}<span className="sr-only"> · </span></p><p className="mt-0.5 flex flex-wrap items-center gap-2"><RoleBadge role={item.role} /><span className="text-xs text-muted-foreground">expires {new Date(item.expiresAt).toLocaleString()}</span></p></div>
             <button type="button" className={ghostButton} disabled={blocked} aria-label={`Cancel invitation for ${item.recipientEmail}`} onClick={() => setCancelling(item)}>Cancel</button>
           </li>)}</ul>
           {invitationCursor && <button type="button" className={`${ghostButton} mt-2`} disabled={busy || disabled || !verified || invitationsLoading} onClick={() => void loadMoreInvitations()}>{invitationsLoading ? "Loading invitations…" : "Load more invitations"}</button>}
-          {cancelling && <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><p>Cancel the {cancelling.role} invitation for {cancelling.recipientEmail}? This will prevent its acceptance.</p><div className="mt-2 flex flex-wrap gap-2"><button type="button" className={dangerButton} disabled={blocked} onClick={() => void run(async () => { await sharedAccessRequest(uid, "cancelInvitationById", { spaceId: selected, invitationId: cancelling.id }); setCancelling(null); setIssued(null); await refreshInvitations(); setStatus("Invitation cancelled."); })}>Confirm cancellation</button><button type="button" className={ghostButton} disabled={busy} onClick={() => setCancelling(null)}>Keep invitation</button></div></div>}
+          {cancelling && <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><p>Cancel the {cancelling.role} invitation for {cancelling.recipientEmail}? This will prevent its acceptance.</p><div className="mt-2 flex flex-wrap gap-2"><button type="button" className={dangerButton} disabled={blocked} onClick={() => void run(async () => { await sharedAccessRequest(uid, "cancelInvitationById", { spaceId: selected, invitationId: cancelling.id }); setCancelling(null); setIssued(null); await refreshInvitations(); setStatus("Invitation canceled."); })}>Confirm cancellation</button><button type="button" className={ghostButton} disabled={busy} onClick={() => setCancelling(null)}>Keep invitation</button></div></div>}
         </div>
       </div>
     </Card>}

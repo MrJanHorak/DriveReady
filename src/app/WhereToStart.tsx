@@ -122,7 +122,7 @@ export default function WhereToStart({ uid, spaces, blocked, run, onNavigate, on
             {saved?.focus?.length ? <p className="mt-2 flex flex-wrap items-center gap-1.5">Focusing on: {saved.focus.map((item) => <SkillTag key={item} label={item} />)}</p> : null}
           </div>}
           <div>
-            <p className="text-sm font-semibold">Where do you usually practise?</p>
+            <p className="text-sm font-semibold">Where do you usually practice?</p>
             <div className="mt-2"><LocationPicker uid={uid} /></div>
           </div>
         </div>
@@ -140,7 +140,7 @@ export default function WhereToStart({ uid, spaces, blocked, run, onNavigate, on
                 {(() => { const rule = ruleFor(space.practiceState); return rule
                   ? <Step><button type="button" className={link} onClick={() => onNavigate("requirements")}>Read {rule.name}'s requirements</button> <span className="text-muted-foreground">{rule.hours} supervised hours, including {rule.nightHours} at night</span></Step>
                   : <Step>Check your state's licensing agency for its practice requirements <span className="text-muted-foreground">(DriveReady covers Georgia and South Carolina so far)</span></Step>; })()}
-                <Step done={!!location}>Tell us where you practise, to find routes nearby</Step>
+                <Step done={!!location}>Tell us where you practice, to find routes nearby</Step>
               </ul>
             </li>
             <li>
@@ -171,11 +171,11 @@ export default function WhereToStart({ uid, spaces, blocked, run, onNavigate, on
           </ol>
         </Card>
 
-        {drivesState === "ready" && ideas.driveCount > 0 && <Card aria-label="Not practised yet">
-          <CardHeader title="Not practised yet" subtitle={`From ${ideas.driveCount} logged ${ideas.driveCount === 1 ? "drive" : "drives"}, for this starting point and earlier ones`} />
-          <div className="px-5 pb-5">{ideas.notYet.skills.length + ideas.notYet.conditions.length ? <div className="flex flex-wrap gap-1.5">{[...ideas.notYet.skills, ...ideas.notYet.conditions].map((item) => <SkillTag key={item} label={item} muted />)}</div> : <p className="text-sm text-muted-foreground">Everything suggested so far has been practised at least once. Repeating skills in new places still helps.</p>}</div>
+        {drivesState === "ready" && ideas.driveCount > 0 && <Card aria-label="Not practiced yet">
+          <CardHeader title="Not practiced yet" subtitle={`From ${ideas.driveCount} logged ${ideas.driveCount === 1 ? "drive" : "drives"}, for this starting point and earlier ones`} />
+          <div className="px-5 pb-5">{ideas.notYet.skills.length + ideas.notYet.conditions.length ? <div className="flex flex-wrap gap-1.5">{[...ideas.notYet.skills, ...ideas.notYet.conditions].map((item) => <SkillTag key={item} label={item} muted />)}</div> : <p className="text-sm text-muted-foreground">Everything suggested so far has been practiced at least once. Repeating skills in new places still helps.</p>}</div>
         </Card>}
-        {drivesState === "error" && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Could not load this learner's drives, so the suggestions don't include what's been practised.</p>}
+        {drivesState === "error" && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Could not load this learner's drives, so the suggestions don't include what's been practiced.</p>}
       </div>
     </div>}
     <p className="text-xs text-muted-foreground">These are suggestions from DriveReady, not a required plan, a lesson sequence or a check of whether {spaces.length ? learnerName : "a learner"} is ready to drive. Follow your state's rules and your own judgment.</p>

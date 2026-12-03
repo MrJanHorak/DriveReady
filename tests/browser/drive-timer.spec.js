@@ -62,7 +62,7 @@ test("the drive timer survives a reload, excludes pauses, fills the drive form a
     await expect(logsCard).toContainText("Drive finished");
 
     await page.getByLabel("Choose a saved route").selectOption(routeId);
-    await page.getByRole("group", { name: /Skills practised/ }).getByLabel("Turns").check();
+    await page.getByRole("group", { name: /Skills practiced/ }).getByLabel("Turns").check();
     await page.getByRole("button", { name: "Save shared practice" }).click();
     await expect(page.getByText("Practice drive saved.")).toBeVisible();
     await expect(logsCard.getByRole("button", { name: "Start drive timer" })).toBeVisible();

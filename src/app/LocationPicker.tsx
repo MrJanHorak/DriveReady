@@ -19,7 +19,7 @@ export function usePracticeLocation(uid: string) {
 
 const field = "min-w-0 flex-1 rounded-xl border border-border bg-background px-3.5 py-2 text-sm outline-none transition-all focus:border-[#0C7A8D] focus:ring-2 focus:ring-[#0C7A8D]/15";
 
-// Asks where the family usually practises. Rounded to about 1 km, kept in this browser.
+// Asks where the family usually practices. Rounded to about 1 km, kept in this browser.
 export default function PracticeLocationPicker({ uid, onSaved }: { uid: string; onSaved?: (location: PracticeLocation) => void }) {
   const location = usePracticeLocation(uid);
   const [editing, setEditing] = useState(false);
@@ -33,7 +33,7 @@ export default function PracticeLocationPicker({ uid, onSaved }: { uid: string; 
     finally { setState("idle"); }
   }
   if (location && !editing) return <div className="flex flex-wrap items-center gap-2 text-sm">
-    <MapPin size={15} className="text-[#0C7A8D]" aria-hidden="true" /><span>Practising around <strong>{location.label}</strong></span>
+    <MapPin size={15} className="text-[#0C7A8D]" aria-hidden="true" /><span>Practicing around <strong>{location.label}</strong></span>
     <button type="button" className="text-xs text-[#0C7A8D] underline" onClick={() => setEditing(true)}>Change</button>
     <button type="button" className="text-xs text-muted-foreground underline" onClick={() => forgetPracticeLocation(uid)}>Forget</button>
   </div>;
@@ -46,6 +46,6 @@ export default function PracticeLocationPicker({ uid, onSaved }: { uid: string; 
       {location && <button type="button" className={ghostButton} onClick={() => { setEditing(false); setError(""); }}>Cancel</button>}
     </div>
     {error && <p role="status" className="text-xs text-amber-900">{error}</p>}
-    <p className="text-xs text-muted-foreground">Used only to find community routes nearby. It's rounded to about a kilometre and saved in this browser, not with your learner's information.</p>
+    <p className="text-xs text-muted-foreground">Used only to find community routes nearby. It's rounded to about half a mile and saved in this browser, not with your learner's information.</p>
   </form>;
 }
