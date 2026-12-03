@@ -26,8 +26,8 @@ export default function WhereToStart({ uid, spaces, blocked, run, onNavigate, on
   onFindRoutes: (request: Omit<CommunityRequest, "nonce">) => void; onPlanSaved: () => Promise<unknown>; preferredSpace: string; onSelect: (spaceId: string) => void;
 }) {
   const location = usePracticeLocation(uid);
-  const [selected, setSelected] = useState(preferredSpace);
-  useEffect(() => { setSelected((current) => spaces.some((space) => space.id === current) ? current : spaces.find((space) => space.id === preferredSpace)?.id ?? spaces[0]?.id ?? ""); }, [spaces, preferredSpace]);
+  // The learner comes from the top bar's switcher.
+  const selected = spaces.some((space) => space.id === preferredSpace) ? preferredSpace : spaces[0]?.id ?? "";
   const space = spaces.find((item) => item.id === selected);
   const canEdit = !!space && ["manager", "supervisor"].includes(space.role);
   const saved = space?.startPlan ?? null;
@@ -86,10 +86,6 @@ export default function WhereToStart({ uid, spaces, blocked, run, onNavigate, on
         <h2 className="mt-1 text-xl font-bold" style={heading}>{space?.role === "learner" ? "Ideas to try with your supervisor" : "A few ideas to get going"}</h2>
         <p className="mt-1 max-w-2xl text-sm text-white/85">Use what helps and skip what doesn't. Every family goes at its own pace, and you can come back here any time.</p>
       </div>
-      {spaces.length > 1 && <div className="flex flex-wrap items-center gap-2 px-5 py-3" role="group" aria-label="Choose a learner">
-        <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>Learner</span>
-        {spaces.map((item) => <button key={item.id} type="button" aria-pressed={item.id === selected} disabled={blocked} onClick={() => { setSelected(item.id); onSelect(item.id); }} className={`rounded-md border px-2.5 py-1 text-xs font-medium ${item.id === selected ? "border-[#0C7A8D] bg-[#0C7A8D] text-white" : "border-border bg-card text-muted-foreground hover:text-foreground"}`}>{item.learnerName}</button>)}
-      </div>}
     </Card>
     {message && <p role="status" className="rounded-lg bg-[#E4EFF2] p-3 text-sm text-[#095969]">{message}</p>}
 

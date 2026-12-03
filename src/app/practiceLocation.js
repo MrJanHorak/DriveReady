@@ -76,7 +76,7 @@ export function currentDeviceLocation() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) { reject(new Error("This browser can't share its location. Enter a town or ZIP code instead.")); return; }
     navigator.geolocation.getCurrentPosition(
-      (position) => resolve({ label: "Near my current location", lat: coarse(position.coords.latitude), lng: coarse(position.coords.longitude) }),
+      (position) => resolve({ label: "your current location", lat: coarse(position.coords.latitude), lng: coarse(position.coords.longitude) }),
       () => reject(new Error("Location wasn't shared. Enter a town or ZIP code instead.")),
       { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 },
     );

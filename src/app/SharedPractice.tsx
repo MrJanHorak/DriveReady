@@ -23,7 +23,7 @@ type Pending = { action: "createDrive"; body: CreateBody } | { action: "editDriv
 const field = "w-full rounded-xl border border-border bg-[#F0F5F8] px-3.5 py-2.5 text-sm font-normal outline-none transition-all focus:border-[#0C7A8D] focus:bg-card focus:ring-2 focus:ring-[#0C7A8D]/15 disabled:opacity-60";
 const button = ghostButton;
 
-export default function SharedPractice({ uid, spaces, blocked, run, createdRoute, logRequest, visible = true, routesVersion = 0, refreshKey = 0, onCreateRoute }: { refreshKey?: number; uid: string; spaces: Space[]; blocked: boolean; run: (action: () => Promise<void>) => Promise<void>; createdRoute: { spaceId: string; routeId: string; nonce: string } | null; logRequest?: { spaceId: string; nonce: string; draft?: TimerDraft } | null; visible?: boolean; routesVersion?: number; onCreateRoute: (spaceId: string) => void }) {
+export default function SharedPractice({ uid, spaces, blocked, run, createdRoute, logRequest, visible = true, routesVersion = 0, refreshKey = 0, spaceId = "", onSelectSpace, onGuard, onCreateRoute }: { refreshKey?: number; spaceId?: string; onSelectSpace?: (spaceId: string) => void; onGuard?: (state: { dirty: boolean; locked: boolean }) => void; uid: string; spaces: Space[]; blocked: boolean; run: (action: () => Promise<void>) => Promise<void>; createdRoute: { spaceId: string; routeId: string; nonce: string } | null; logRequest?: { spaceId: string; nonce: string; draft?: TimerDraft } | null; visible?: boolean; routesVersion?: number; onCreateRoute: (spaceId: string) => void }) {
   const [selected, setSelected] = useState("");
   const [drives, setDrives] = useState<Drive[]>([]);
   const [cursor, setCursor] = useState<DocumentSnapshot | null>(null);
@@ -78,7 +78,7 @@ export default function SharedPractice({ uid, spaces, blocked, run, createdRoute
   useEffect(() => { if (editing) dateInput.current?.focus(); }, [editing]);
   useEffect(() => { if (focusCreatedRoute && !blocked && !pending && !editing && routeSelect.current) { routeSelect.current.focus(); setFocusCreatedRoute(false); } }, [focusCreatedRoute, blocked, pending, editing]);
   useEffect(() => {
-    setSelected((current) => spaces.some((space) => space.id === current) ? current : (pendingRef.current ? "" : spaces[0]?.id ?? ""));
+    setSelected((current) => spaces.some((space) => space.id === current) ? current : (pendingRef.current ? "" : spaces.some((space) => space.id === spaceId) ? spaceId : spaces[0]?.id ?? ""));
   }, [spaces]);
   useEffect(() => {
     if (!selected || spaces.some((space) => space.id === selected)) return;
@@ -180,6 +180,7 @@ export default function SharedPractice({ uid, spaces, blocked, run, createdRoute
       if (dirty && !window.confirm("Move to the timed drive’s learner? The unsaved practice form will be cleared.")) return;
       generation.current += 1; routeGeneration.current += 1;
       setDrives([]); setCursor(null); setHistoryLoaded(false); setRoutes([]); setRouteCursor(null); resetForm(); setRouteNotice(""); setSelected(request.spaceId); setMessage("");
+      onSelectSpace?.(request.spaceId);
     }
     if (request.draft) {
       if (!switching && dirty && !window.confirm("Fill the practice form with the timed drive? Your unsaved date and minutes will be replaced.")) { setFormOpen(true); return; }
@@ -191,6 +192,15 @@ export default function SharedPractice({ uid, spaces, blocked, run, createdRoute
     }
     setFormOpen(true); setScrollToForm(true);
   }
+  // The learner chosen in the top bar. The bar asks before discarding unsaved changes
+  // and is locked while a save is unconfirmed, so this just switches.
+  useEffect(() => {
+    if (!spaceId || spaceId === selected || pendingRef.current || !spaces.some((item) => item.id === spaceId)) return;
+    generation.current += 1; routeGeneration.current += 1;
+    setDrives([]); setCursor(null); setHistoryLoaded(false); setRoutes([]); setRouteCursor(null); resetForm(); setRouteNotice(""); setSelected(spaceId); setMessage("");
+  }, [spaceId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const formDirty = !!editing || (formOpen && !!(date || minutes || notes || routeId || skills.length || conditions.length));
+  useEffect(() => { onGuard?.({ dirty: formDirty, locked: !!pending }); }, [formDirty, pending, onGuard]);
   useEffect(() => {
     if (!logRequest || logRequest.nonce === handledLog.current || pendingRef.current || editing) return;
     handledLog.current = logRequest.nonce;
@@ -306,7 +316,6 @@ export default function SharedPractice({ uid, spaces, blocked, run, createdRoute
   if (!spaces.length && !pending) return null;
   return <section className="text-sm" aria-label="Practice log">
     <h4 className="sr-only">Practice log</h4>
-        <label className="mt-3 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>Practice learner<select className={`${field} mt-1 max-w-sm text-sm normal-case tracking-normal text-foreground`} style={{ fontFamily: "'Inter', sans-serif" }} value={selected} disabled={blocked || !!pending} onChange={(event) => { if (event.target.value === selected) return; if ((date || minutes || notes || routeId || skills.length || conditions.length) && !window.confirm("Discard the current unsaved practice form and switch learners?")) return; generation.current += 1; routeGeneration.current += 1; setDrives([]); setCursor(null); setHistoryLoaded(false); setRoutes([]); setRouteCursor(null); resetForm(); setRouteNotice(""); setSelected(event.target.value); setMessage(""); }}>{spaces.map((item) => <option key={item.id} value={item.id}>{item.learnerName} · {item.role}</option>)}</select></label>
     <div className="mt-3"><DriveTimer uid={uid} spaces={spaces} spaceId={selected} blocked={blocked || !!pending} onLog={(spaceId, draft) => openLogForm({ spaceId, draft })} /></div>
     <div className="mt-4 flex flex-wrap items-center justify-between gap-2"><h5 className="text-base font-bold" style={heading}>Practice history</h5><div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={blocked || !selected} onClick={() => setLogOpen(true)}><Printer size={14} aria-hidden="true" /> Print log</button>{canRecord && !formOpen && <button type="button" className={primaryButton} disabled={blocked} onClick={() => setFormOpen(true)}>Log a drive</button>}</div></div>
     {canRecord && formOpen && <form ref={formRef} className="mt-4 grid scroll-mt-4 gap-4 rounded-2xl border border-[#0C7A8D]/25 bg-card p-5 shadow-sm sm:grid-cols-2" onSubmit={submit}>

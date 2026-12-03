@@ -22,7 +22,7 @@ type Draft = { spaceId: string; operationId: string; name: string; start: string
 const field = "w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm font-normal outline-none transition-all focus:border-[#0C7A8D] focus:ring-2 focus:ring-[#0C7A8D]/15";
 const button = "rounded-lg border border-border bg-card px-3 py-2 text-sm disabled:opacity-50";
 
-export default function SharedRoutes({ uid, spaces, blocked, run, createRequest, onCreated, onDeleted, activePage, refreshKey = 0 }: { refreshKey?: number; uid: string; spaces: Space[]; blocked: boolean; run: (action: () => Promise<void>) => Promise<void>; createRequest: { spaceId: string; nonce: string } | null; onCreated: (spaceId: string, routeId: string) => void; onDeleted?: () => void; activePage: boolean }) {
+export default function SharedRoutes({ uid, spaces, blocked, run, createRequest, onCreated, onDeleted, activePage, refreshKey = 0, spaceId = "", onSelectSpace, onGuard }: { refreshKey?: number; spaceId?: string; onSelectSpace?: (spaceId: string) => void; onGuard?: (state: { dirty: boolean; locked: boolean }) => void; uid: string; spaces: Space[]; blocked: boolean; run: (action: () => Promise<void>) => Promise<void>; createRequest: { spaceId: string; nonce: string } | null; onCreated: (spaceId: string, routeId: string) => void; onDeleted?: () => void; activePage: boolean }) {
   const [selected, setSelected] = useState("");
   const [routes, setRoutes] = useState<Route[]>([]);
   const [cursor, setCursor] = useState<DocumentSnapshot | null>(null);
@@ -52,12 +52,17 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
   const createCard = useRef<HTMLDivElement>(null);
   const [activeId, setActiveId] = useState("");
   useEffect(() => { alive.current = true; return () => { alive.current = false; generation.current += 1; routeRequestVersion.current += 1; routeRequest.current?.abort(); }; }, []);
-  useEffect(() => { setSelected((current) => spaces.some((space) => space.id === current) ? current : (pendingRef.current ? "" : spaces[0]?.id ?? "")); }, [spaces]);
+  useEffect(() => { setSelected((current) => spaces.some((space) => space.id === current) ? current : (pendingRef.current ? "" : spaces.some((space) => space.id === spaceId) ? spaceId : spaces[0]?.id ?? "")); }, [spaces]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The learner chosen in the top bar (which asks before discarding an unfinished route).
+  useEffect(() => {
+    if (!spaceId || spaceId === selected || pendingRef.current || !spaces.some((item) => item.id === spaceId)) return;
+    generation.current += 1; setRoutes([]); setCursor(null); setActiveId(""); setSelected(spaceId); setMessage("");
+  }, [spaceId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!createRequest) return;
     if (pendingRef.current) { setMessage("Finish or discard the pending route save first."); return; }
     if (selected !== createRequest.spaceId && (name || start || destination || points.length) && !window.confirm("Move the unfinished route to the selected learner’s space?")) return;
-    setSelected(createRequest.spaceId);
+    setSelected(createRequest.spaceId); onSelectSpace?.(createRequest.spaceId);
     nameInput.current?.focus();
   }, [createRequest]);
   useEffect(() => { if (createRequest && selected === createRequest.spaceId) nameInput.current?.focus(); }, [createRequest, selected]);
@@ -94,6 +99,8 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
     }
   }
   const space = spaces.find((item) => item.id === selected);
+  const routeDirty = !!(name || start || destination || points.length);
+  useEffect(() => { onGuard?.({ dirty: routeDirty, locked: !!pending }); }, [routeDirty, pending, onGuard]);
   const canCreate = space && ["manager", "supervisor", "learner"].includes(space.role);
   const isLearner = space?.role === "learner";
   const isManager = space?.role === "manager";
@@ -185,9 +192,6 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
   return <section className="space-y-5 text-sm" aria-label="Shared routes">
     <h4 className="sr-only">Shared routes</h4>
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <label className="flex w-full flex-col gap-1 sm:w-auto text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>Route learner
-        <select className="w-full rounded-lg sm:w-auto sm:min-w-[240px] border border-border bg-card px-3 py-2 text-sm font-medium normal-case tracking-normal text-foreground" style={{ fontFamily: "'Inter', sans-serif" }} value={selected} disabled={blocked || !!pending} onChange={(event) => { if (event.target.value === selected) return; if ((name || start || destination || points.length) && !window.confirm("Move the unfinished route to the selected learner’s space?")) return; generation.current += 1; setRoutes([]); setCursor(null); setActiveId(""); setSelected(event.target.value); setMessage(""); }}>{spaces.map((item) => <option key={item.id} value={item.id}>{item.learnerName} · {item.role}</option>)}</select>
-      </label>
       <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground" style={mono}>{routes.length}{cursor ? "+" : ""} {routes.length === 1 ? "route" : "routes"}</span>{canCreate && <button type="button" className={primaryButton} disabled={blocked || !!pending} onClick={() => { createCard.current?.scrollIntoView({ behavior: "smooth", block: "start" }); nameInput.current?.focus({ preventScroll: true }); }}><Plus size={15} aria-hidden="true" /> {isLearner ? "Suggest a route" : "New route"}</button>}</div>
     </div>
 

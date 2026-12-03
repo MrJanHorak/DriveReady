@@ -70,9 +70,9 @@ test("a manager shares a route, another family saves and reports it, and a moder
     await nav(saverPage, "Community");
     const list = saverPage.getByRole("list", { name: "Community route list" });
     await expect(list).toContainText("Lakeside loop with four-way stops");
-    await saverPage.getByRole("group", { name: "Filter by skill" }).getByRole("button", { name: "Parking" }).click();
+    await saverPage.getByRole("combobox", { name: "Skill" }).selectOption("Parking");
     await expect(list.getByText("Lakeside loop with four-way stops")).toHaveCount(0);
-    await saverPage.getByRole("group", { name: "Filter by skill" }).getByRole("button", { name: "Turns" }).click();
+    await saverPage.getByRole("combobox", { name: "Skill" }).selectOption("Turns");
     await list.getByRole("button", { name: /Lakeside loop with four-way stops/ }).click();
     const details = saverPage.getByRole("region", { name: "Selected community route" });
     await expect(details).toContainText("Quiet residential streets");
@@ -140,6 +140,9 @@ test("a manager shares a route, another family saves and reports it, and a moder
     // The moderator sees the report and dismisses it.
     const modPage = await open(moderator.email);
     await nav(modPage, "Community");
+    // Moderators review reports in their own view, away from the library.
+    await expect(modPage.getByRole("region", { name: "Reported routes" })).toHaveCount(0);
+    await modPage.getByRole("group", { name: "Community view" }).getByRole("button", { name: /Reports/ }).click();
     const reports = modPage.getByRole("region", { name: "Reported routes" });
     await expect(reports).toContainText("Lakeside loop with four-way stops");
     await expect(reports).toContainText("Shows a private place");
@@ -191,7 +194,7 @@ test("a manager shares a route, another family saves and reports it, and a moder
     await item.getByRole("button", { name: "Stop sharing" }).click();
     await expect(page.getByText("is no longer shared.", { exact: false })).toBeVisible();
     await revisit(saverPage, "Community");
-    await saverPage.getByRole("group", { name: "Filter by skill" }).getByRole("button", { name: "All" }).click();
+    await saverPage.getByRole("combobox", { name: "Skill" }).selectOption("");
     await expect(list.getByText("Lakeside loop with four-way stops")).toHaveCount(0);
     expect((await spaceB.collection("routes").doc(saved[0].id).get()).exists).toBe(true);
   } finally {

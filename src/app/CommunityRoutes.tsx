@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentSnapshot } from "firebase/firestore";
-import { Bookmark, Car, Flag, Globe2, Map as MapIcon, ShieldAlert, Star, Users } from "lucide-react";
+import { Bookmark, Car, Flag, Map as MapIcon, ShieldAlert, Star, Users } from "lucide-react";
 import { readNearbyPublicRoutes, readPublicRoutes, readRouteTips, sharedAccessRequest } from "./sharedClient";
 import PracticeLocationPicker, { usePracticeLocation } from "./LocationPicker";
 import { RADIUS_MILES } from "./nearby";
@@ -54,6 +54,8 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
   const [moreReported, setMoreReported] = useState(false);
   const [reportCursors, setReportCursors] = useState({ routeCursor: "end", tipCursor: "end" });
   const [sort, setSort] = useState("newest");
+  // Moderators switch between the library and the reports queue.
+  const [view, setView] = useState<"routes" | "reports">("routes");
   const [level, setLevel] = useState(0);
   const [review, setReview] = useState<MyReview | null>(null);
   const [tips, setTips] = useState<Tip[]>([]);
@@ -107,7 +109,7 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
   // Arriving from "Where to start" with suggested filters.
   useEffect(() => {
     if (!request) return;
-    setSkill(request.skill ?? ""); setLevel(0); setSelectedId(""); setSort(SORTS.some(([key]) => key === request.sort) ? request.sort! : "newest");
+    setView("routes"); setSkill(request.skill ?? ""); setLevel(0); setSelectedId(""); setSort(SORTS.some(([key]) => key === request.sort) ? request.sort! : "newest");
     if (request.nearby) { setNearMode(true); setChoosingPlace(false); }
   }, [request]);
   async function loadMore() {
@@ -244,7 +246,10 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
 
   return <section className="space-y-5 text-sm" aria-label="Community routes">
     {!moderator && moderationState === "error" && <p role="status" className="rounded-xl bg-amber-50 p-3 text-amber-900">Could not check moderation access. <button type="button" className="underline" onClick={() => void refreshReports()}>Try again</button>.</p>}
-    {moderator && <Card className="border-amber-200" aria-label="Reported routes">
+    {moderator && <div role="group" aria-label="Community view" className="inline-flex rounded-lg border border-border bg-card p-0.5">
+      {([["routes", "Routes"], ["reports", `Reports${moderationState === "ready" && reported.length ? ` (${reported.length}${moreReported ? "+" : ""})` : ""}`]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)} className={`rounded-md px-3 py-1.5 text-sm font-medium ${view === value ? "bg-[#E4EFF2] text-[#0C7A8D]" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>)}
+    </div>}
+    {moderator && view === "reports" && <Card className="border-amber-200" aria-label="Reported routes">
       <CardHeader divided title="Reported routes" subtitle="Only moderators see this. Review each report, then remove the route or dismiss the reports." />
       {moderationState === "ready" && moreReported && <div className="px-5 pt-3"><button type="button" className={ghostButton} disabled={blocked} onClick={loadMoreReportedRoutes}>Load more reported routes</button></div>}
       {moderationState === "loading" ? <p role="status" className="p-5">Checking reports…</p> : moderationState === "error" ? <p role="status" className="p-5 text-amber-900">Could not load reports. <button type="button" className="underline" onClick={() => void refreshReports()}>Try again</button></p> : reported.length === 0 ? <p className="flex items-center gap-2 p-5 text-muted-foreground"><ShieldAlert size={15} className="text-[#0C7A8D]" aria-hidden="true" />No open reports.</p>
@@ -258,32 +263,24 @@ export default function CommunityRoutes({ uid, spaces, blocked, run, active, onS
         </li>)}</ul>}
     </Card>}
 
-    <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-start justify-between gap-3 bg-gradient-to-r from-[#0C7A8D] to-[#12B5C9] px-5 py-5 text-white">
-        <div className="min-w-0"><p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-white/80" style={mono}><Globe2 size={13} aria-hidden="true" />Community library</p><h2 className="mt-1 text-xl font-bold" style={heading}>Practice routes shared by DriveReady families</h2><p className="mt-1 max-w-2xl text-sm text-white/85">Managing supervisors share routes their learners practiced. Learner names and family details are never included. Families share routes that start and end at public places.</p></div>
+    {view === "routes" && <Card aria-label="Find routes">
+      <div className="px-5 pb-3 pt-4"><h2 className="text-base font-bold" style={heading}>Practice routes from other families</h2><p className="mt-0.5 text-xs text-muted-foreground">Shared by managing supervisors without names or family details. Look at a route on the map before you drive it.</p></div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-5 py-3">
+        <div role="group" aria-label="Where" className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
+          {([[false, "Anywhere"], [true, "Near me"]] as const).map(([value, label]) => <button key={label} type="button" aria-pressed={nearMode === value} onClick={() => { setNearMode(value); setChoosingPlace(value && !location); setSelectedId(""); }} className={`rounded-md px-3 py-1 text-sm font-medium ${nearMode === value ? "bg-card text-[#0C7A8D] shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>)}
+        </div>
+        {nearMode && location && <select aria-label="Distance" className="text-sm rounded-lg border border-border bg-card px-2.5 py-1.5" value={radius} onChange={(event) => { setRadius(Number(event.target.value)); setSelectedId(""); }}>{RADIUS_MILES.map((miles) => <option key={miles} value={miles}>Within {miles} miles</option>)}</select>}
+        <select aria-label="Skill" className="text-sm rounded-lg border border-border bg-card px-2.5 py-1.5" value={skill} onChange={(event) => { setSkill(event.target.value); setSelectedId(""); }}><option value="">Any skill</option>{PRACTICE_SKILLS.map((item) => <option key={item} value={item}>{item}</option>)}</select>
+        <select aria-label="Difficulty" className="text-sm rounded-lg border border-border bg-card px-2.5 py-1.5" value={level} onChange={(event) => { setLevel(Number(event.target.value)); setSelectedId(""); }}><option value={0}>Any difficulty</option>{DIFFICULTY.map((item) => <option key={item.level} value={item.level}>{item.name}</option>)}</select>
+        <select aria-label="Sort by" className="text-sm rounded-lg border border-border bg-card px-2.5 py-1.5" value={sort} onChange={(event) => setSort(event.target.value)}>{SORTS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
       </div>
-      <div className="flex flex-wrap items-center gap-2 px-5 py-3" role="group" aria-label="Filter by skill">
-        <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>Skill</span>
-        {["", ...PRACTICE_SKILLS].map((item) => <button key={item || "all"} type="button" aria-pressed={skill === item} onClick={() => { setSkill(item); setSelectedId(""); }} className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${skill === item ? "border-[#0C7A8D] bg-[#0C7A8D] text-white" : "border-border bg-card text-muted-foreground hover:border-[#0C7A8D]/40 hover:text-foreground"}`} style={mono}>{item || "All"}</button>)}
-      </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3" role="group" aria-label="Where">
-        <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>Where</span>
-        <button type="button" aria-pressed={!nearMode} onClick={() => { setNearMode(false); setChoosingPlace(false); setSelectedId(""); }} className={`rounded-md border px-2 py-0.5 text-xs font-medium ${!nearMode ? "border-[#0C7A8D] bg-[#0C7A8D] text-white" : "border-border bg-card text-muted-foreground hover:text-foreground"}`} style={mono}>Anywhere</button>
-        <button type="button" aria-pressed={nearMode} onClick={() => { setNearMode(true); setChoosingPlace(!location); setSelectedId(""); }} className={`rounded-md border px-2 py-0.5 text-xs font-medium ${nearMode ? "border-[#0C7A8D] bg-[#0C7A8D] text-white" : "border-border bg-card text-muted-foreground hover:text-foreground"}`} style={mono}>Near me</button>
-        {nearMode && location && <label className="text-xs text-muted-foreground">within <select aria-label="Distance" className="ml-1 rounded-md border border-border bg-background px-1.5 py-0.5 text-xs" value={radius} onChange={(event) => { setRadius(Number(event.target.value)); setSelectedId(""); }}>{RADIUS_MILES.map((miles) => <option key={miles} value={miles}>{miles} miles</option>)}</select></label>}
-        {nearMode && location && !choosingPlace && <span className="text-xs text-muted-foreground">of <strong className="text-foreground">{location.label}</strong> · <button type="button" className="text-[#0C7A8D] underline" onClick={() => setChoosingPlace(true)}>Change</button></span>}
-        {nearMode && (choosingPlace || !location) && <div className="mt-2 w-full"><PracticeLocationPicker uid={uid} onSaved={() => setChoosingPlace(false)} /></div>}
-      </div>
-      <div className="flex flex-wrap items-end gap-3 border-t border-border px-5 py-3">
-        <label className="text-xs font-medium text-muted-foreground">Community difficulty<select className={`${field} mt-1 w-44 py-1.5`} value={level} onChange={(event) => { setLevel(Number(event.target.value)); setSelectedId(""); }}><option value={0}>Any</option>{DIFFICULTY.map((item) => <option key={item.level} value={item.level}>{item.level} · {item.name}</option>)}</select></label>
-        <label className="text-xs font-medium text-muted-foreground">Sort by<select className={`${field} mt-1 w-44 py-1.5`} value={sort} onChange={(event) => setSort(event.target.value)}>{SORTS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-        {cursor && <p className="text-xs text-muted-foreground">Filters and sorting apply to loaded routes. Load more to include older routes.</p>}
-        {near && <p className="text-xs text-muted-foreground">{sort === "newest" ? "Nearest first." : "Routes at the same difficulty are listed nearest first."} {capped ? "Showing the closest of the first 200 routes in this area." : ""}</p>}
-      </div>
-    </Card>
+      {nearMode && location && !choosingPlace && <p className="px-5 pb-3 text-xs text-muted-foreground">Near {location.label}. <button type="button" className="text-[#0C7A8D] underline" onClick={() => setChoosingPlace(true)}>Change place</button>{sort === "newest" ? " Nearest routes first." : " Routes at the same difficulty are listed nearest first."}{capped ? " Showing the closest of the first 200 routes in this area." : ""}</p>}
+      {nearMode && (choosingPlace || !location) && <div className="border-t border-border px-5 py-3"><PracticeLocationPicker uid={uid} onSaved={() => setChoosingPlace(false)} /></div>}
+      {cursor && <p className="px-5 pb-3 text-xs text-muted-foreground">Filters and sorting apply to the routes loaded so far. Load more to include older routes.</p>}
+    </Card>}
     {message && <p role="status" className="rounded-lg bg-[#E4EFF2] p-3 text-[#095969]">{message}</p>}
 
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[380px_1fr]">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[380px_1fr]" hidden={view !== "routes"}>
       <Card className="flex min-w-0 flex-col overflow-hidden">
         <CardHeader divided title="Shared routes" subtitle={state === "ready" ? `${shown.length}${cursor ? "+" : ""} ${shown.length === 1 ? "route" : "routes"}${skill ? ` with ${skill.toLowerCase()}` : ""}${level ? ` · ${DIFFICULTY[level - 1].name}` : ""}` : "Loading…"} />
         {state === "error" && <p role="status" className="p-5">Could not load community routes. Check your connection, then <button type="button" className="underline" onClick={() => void refresh()}>try again</button>.</p>}

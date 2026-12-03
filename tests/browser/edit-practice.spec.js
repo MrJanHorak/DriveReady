@@ -37,7 +37,7 @@ test("shared edits retry safely, reject stale changes and remain visible to the 
       await page.getByLabel("Password", { exact: true }).fill(password);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await page.getByRole("button", { name: "Driving Logs", exact: true }).click();
-      if (user.uid === manager.uid) await page.getByLabel("Practice learner").selectOption({ label: "Edit learner · manager" });
+      if (user.uid === manager.uid) await page.getByRole("combobox", { name: "Learner" }).selectOption({ label: "Edit learner" });
       await expect(page.getByRole("list", { name: "Shared practice history" })).toContainText(expectedNotes);
       return page;
     }
@@ -81,7 +81,7 @@ test("shared edits retry safely, reject stale changes and remain visible to the 
     await space.collection("members").doc(manager.uid).update({ active: false });
     await db.doc(`users/${manager.uid}/spaceLinks/${space.id}`).delete();
     await revisit(managerPage, "Driving Logs");
-    await expect(managerPage.getByLabel("Practice learner")).toHaveValue(otherSpace.id);
+    await expect(managerPage.getByRole("combobox", { name: "Learner" })).toHaveValue(otherSpace.id);
     await expect(managerPage.getByLabel("Shared practice notes")).toHaveCount(0);
     await expect(managerPage.getByText("Editing practice from", { exact: false })).toHaveCount(0);
   } finally {

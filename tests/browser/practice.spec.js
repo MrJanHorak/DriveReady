@@ -135,11 +135,11 @@ test("a supervisor retries an uncertain save without duplication and the learner
     await expect(recordedRouteCard.getByText("Could not load the saved route.", { exact: false })).toBeVisible();
     await expect(recordedRouteCard.getByLabel("Current saved route")).toHaveCount(0);
     const managerPage = await login(manager);
-    await managerPage.getByRole("combobox", { name: "Practice learner" }).selectOption({ label: "Other learner · manager" });
+    await managerPage.getByRole("combobox", { name: "Learner" }).selectOption({ label: "Other learner" });
     await expect(managerPage.getByRole("list", { name: "Shared practice history" })).not.toContainText("Synthetic first drive");
     await expect(managerPage.getByLabel("Shared practice totals")).toContainText("0 minutes, including 0 at night");
     await managerPage.getByRole("button", { name: "Routes", exact: true }).click();
-    await managerPage.getByLabel("Route learner").selectOption({ label: "Other learner · manager" });
+    await expect(managerPage.getByRole("combobox", { name: "Learner" })).toHaveValue(other.id);
     await expect(managerPage.getByRole("list", { name: "Shared routes" })).not.toContainText("Fictional loop");
     await adultPage.getByRole("button", { name: "Log a drive", exact: true }).click();
     await adultPage.getByLabel("Practice date").fill("2026-10-31");
@@ -221,7 +221,7 @@ test("routes with the same name page separately for each learner and can be logg
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.getByRole("button", { name: "Routes", exact: true }).click();
-    await page.getByLabel("Route learner").selectOption({ label: "Paged routes learner · manager" });
+    await page.getByRole("combobox", { name: "Learner" }).selectOption({ label: "Paged routes learner" });
     const list = page.getByRole("list", { name: "Shared routes" });
     await expect(list.locator("li")).toHaveCount(50);
     await page.getByRole("button", { name: "Load more saved routes" }).click();
@@ -230,7 +230,7 @@ test("routes with the same name page separately for each learner and can be logg
     await expect(list.locator("li")).toHaveCount(101);
     await expect(list).toContainText("Example start 100");
     await page.getByRole("button", { name: "Driving Logs", exact: true }).click();
-    await page.getByLabel("Practice learner").selectOption({ label: "Paged routes learner · manager" });
+    await page.getByRole("combobox", { name: "Learner" }).selectOption({ label: "Paged routes learner" });
     await page.getByRole("button", { name: "Log a drive", exact: true }).click();
     const routeSelect = page.getByLabel("Choose a saved route");
     await expect(routeSelect.locator("option")).toHaveCount(51);
@@ -245,19 +245,19 @@ test("routes with the same name page separately for each learner and can be logg
     await page.getByRole("button", { name: "Save shared practice" }).click();
     await expect(page.getByRole("list", { name: "Shared practice history" })).toContainText("Example start 100");
     await page.getByRole("button", { name: "Routes", exact: true }).click();
-    await page.getByLabel("Route learner").selectOption({ label: "Other routes learner · manager" });
+    await page.getByRole("combobox", { name: "Learner" }).selectOption({ label: "Other routes learner" });
     await expect(list.locator("li")).toHaveCount(0);
     await page.getByRole("button", { name: "Driving Logs", exact: true }).click();
-    await page.getByLabel("Practice learner").selectOption({ label: "Other routes learner · manager" });
+    await page.getByRole("combobox", { name: "Learner" }).selectOption({ label: "Other routes learner" });
     await page.getByRole("button", { name: "Log a drive", exact: true }).click();
     await expect(routeSelect.locator("option")).toHaveCount(1);
     await page.getByRole("button", { name: "Routes", exact: true }).click();
-    await page.getByLabel("Route learner").selectOption({ label: "Paged routes learner · manager" });
+    await page.getByRole("combobox", { name: "Learner" }).selectOption({ label: "Paged routes learner" });
     await expect(list.locator("li")).toHaveCount(50);
     // Losing access: coming back to Routes drops that learner and their routes.
     await space.collection("members").doc(manager.uid).update({ active: false });
     await revisit(page, "Routes");
-    await expect(page.getByLabel("Route learner").locator("option", { hasText: "Paged routes learner" })).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Learner" }).locator("option", { hasText: "Paged routes learner" })).toHaveCount(0);
     await expect(list).not.toContainText("Example start");
   } finally {
     await context.close();
@@ -285,10 +285,9 @@ test("creating a route from practice selects it for the intended learner and kee
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.getByRole("button", { name: "Driving Logs", exact: true }).click();
-    await page.getByLabel("Practice learner").selectOption({ label: "Route-first learner · manager" });
-    await page.getByRole("button", { name: "Routes", exact: true }).click();
-    await page.getByLabel("Route learner").selectOption({ label: "Other route-first learner · manager" });
-    await page.getByRole("button", { name: "Driving Logs", exact: true }).click();
+    // Look at another learner first, then choose the one this drive is for.
+    await page.getByRole("combobox", { name: "Learner" }).selectOption({ label: "Other route-first learner" });
+    await page.getByRole("combobox", { name: "Learner" }).selectOption({ label: "Route-first learner" });
     await page.getByRole("button", { name: "Log a drive", exact: true }).click();
     await page.getByLabel("Practice date").fill("2026-10-30");
     await page.getByLabel("Total minutes").fill("40");
@@ -297,7 +296,7 @@ test("creating a route from practice selects it for the intended learner and kee
     await page.getByRole("button", { name: "Save shared practice" }).click();
     expect((await space.collection("drives").get()).size).toBe(0);
     await page.getByRole("button", { name: "Create a route", exact: true }).click();
-    await expect(page.getByLabel("Route learner")).toHaveValue(space.id);
+    await expect(page.getByRole("combobox", { name: "Learner" })).toHaveValue(space.id);
     await page.getByLabel("Route name", { exact: true }).fill("Practice route first");
     await page.getByLabel("Start description").fill("Fictional start");
     await page.getByLabel("Destination description").fill("Fictional end");

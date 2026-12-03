@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { readSharedMembers, readSharedSpaces, sharedAccessRequest, sharedAccessDemo } from "./sharedClient";
 const SharedPractice = lazy(() => import("./SharedPractice"));
 const SharedRoutes = lazy(() => import("./SharedRoutes"));
@@ -21,6 +22,7 @@ const hideCardKey = (uid: string) => `driveready.hideStartCard.v1.${uid}`;
 const readFlag = (store: () => Storage, key: string) => { try { return store().getItem(key) === "1"; } catch { return false; } };
 const writeFlag = (store: () => Storage, key: string) => { try { store().setItem(key, "1"); } catch { /* storage unavailable */ } };
 type Preview = { learnerName: string; role: string; expiresAt: number };
+const ROLE_LABEL: Record<string, string> = { manager: "You manage", supervisor: "You supervise", learner: "Your space" };
 type Member = { uid: string; role: string; email: string };
 type Invitation = { id: string; recipientEmail: string; role: string; expiresAt: number };
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
@@ -65,7 +67,17 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
   const [logRequest, setLogRequest] = useState<{ spaceId: string; nonce: string; draft?: TimerDraft } | null>(null);
   // Bumped whenever a route is saved, so the drive form picks it up without a manual refresh.
   const [routesVersion, setRoutesVersion] = useState(0);
-  const [dashboardSpace, setDashboardSpace] = useState("");
+  // The learner everyone's looking at, chosen once in the top bar for Where to start,
+  // Dashboard, Routes and Driving Logs.
+  const [learnerId, setLearnerId] = useState("");
+  const guards = useRef<Record<string, { dirty: boolean; locked: boolean }>>({});
+  const [switchLocked, setSwitchLocked] = useState(false);
+  const guardFor = useMemo(() => {
+    const update = (key: string) => (state: { dirty: boolean; locked: boolean }) => { guards.current[key] = state; setSwitchLocked(Object.values(guards.current).some((item) => item.locked)); };
+    return { logs: update("logs"), routes: update("routes") };
+  }, []);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setSlot(document.getElementById("learner-switcher")); }, []);
   const [communityRequest, setCommunityRequest] = useState<CommunityRequest | null>(null);
   const [hideStartCard, setHideStartCard] = useState(() => readFlag(() => window.localStorage, hideCardKey(uid)));
   const [refreshKey, setRefreshKey] = useState(0);
@@ -187,6 +199,23 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
     finally { busyRef.current = false; if (alive.current) setBusy(false); onBusyChange(false); }
   }
   const blocked = busy || disabled || !verified || uncertain;
+  const learnerSpaces = spaces.filter((space) => !space.deleting);
+  useEffect(() => { setLearnerId((current) => learnerSpaces.some((space) => space.id === current) ? current : learnerSpaces[0]?.id ?? ""); }, [spaces]); // eslint-disable-line react-hooks/exhaustive-deps
+  // People & access follows along when the chosen learner is one you manage.
+  useEffect(() => { if (learnerId && spaces.some((space) => space.id === learnerId && space.role === "manager")) setSelected(learnerId); }, [learnerId]); // eslint-disable-line react-hooks/exhaustive-deps
+  function chooseLearner(id: string) {
+    if (id === learnerId) return;
+    if (Object.values(guards.current).some((item) => item.dirty) && !window.confirm("You have an unsaved drive or route. Switch learners and discard it?")) return;
+    setLearnerId(id);
+  }
+  const showSwitcher = ["start", "dashboard", "routes", "logs"].includes(page) && learnerSpaces.length > 0;
+  const chosen = learnerSpaces.find((space) => space.id === learnerId);
+  const switcher = showSwitcher && slot ? createPortal(<label className="flex min-w-0 items-center gap-2 text-sm">
+    <span className="hidden text-xs text-muted-foreground md:inline">{chosen ? ROLE_LABEL[chosen.role] ?? chosen.role : ""}</span>
+    <select aria-label="Learner" className="min-w-0 max-w-[11rem] truncate rounded-full border border-border bg-card py-1.5 pl-3 pr-8 text-sm font-semibold text-foreground disabled:opacity-60 sm:max-w-[16rem]" value={learnerId} disabled={blocked || switchLocked} onChange={(event) => chooseLearner(event.target.value)}>
+      {learnerSpaces.map((space) => <option key={space.id} value={space.id}>{space.learnerName}</option>)}
+    </select>
+  </label>, slot) : null;
   function checkAgain() { setStatus(""); void refreshMembers(); void refreshInvitations(); setRefreshKey((value) => value + 1); }
   useEffect(() => {
     if (!refreshKey || busyRef.current) return;
@@ -198,14 +227,15 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
   const managed = spaces.filter((space) => space.role === "manager");
   const current = managed.find((space) => space.id === selected);
   return <section>
+    {switcher}
     <h3 className="sr-only">Learner spaces</h3>
     {!verified && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{sharedAccessDemo ? "Verify your email in the emulator to use this test." : "Verify your email under Account to add learners or accept invitations."}</p>}
     {status && <p role="status" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[#E4EFF2] p-3 text-sm text-[#095969]">{status}{(uncertain || loadFailed) && <button type="button" className="font-semibold underline" disabled={busy} onClick={checkAgain}>Check again</button>}</p>}
     {spaces.length === 0 && page !== "shared" && page !== "community" && page !== "start" && <p className="mt-3 text-sm">Add a learner in <button type="button" className="text-[#0C7A8D] underline" onClick={() => onNavigate("shared")}>People &amp; access</button> to get started.</p>}
     <Suspense fallback={<p role="status">Loading…</p>}>
-    {page === "start" && <WhereToStart uid={uid} spaces={spaces.filter((space) => !space.deleting)} blocked={blocked} run={run} onNavigate={onNavigate} preferredSpace={dashboardSpace} onSelect={setDashboardSpace} onPlanSaved={refresh} onFindRoutes={(request) => { setCommunityRequest({ ...request, nonce: crypto.randomUUID() }); onNavigate("community"); }} />}
+    {page === "start" && <WhereToStart uid={uid} spaces={spaces.filter((space) => !space.deleting)} blocked={blocked} run={run} onNavigate={onNavigate} preferredSpace={learnerId} onSelect={setLearnerId} onPlanSaved={refresh} onFindRoutes={(request) => { setCommunityRequest({ ...request, nonce: crypto.randomUUID() }); onNavigate("community"); }} />}
     {onDashboard && spaces.length > 0 && !hideStartCard && (() => {
-      const stage = stageById((spaces.find((space) => space.id === dashboardSpace) ?? spaces[0])?.startPlan?.stage ?? "");
+      const stage = stageById((spaces.find((space) => space.id === learnerId) ?? spaces[0])?.startPlan?.stage ?? "");
       return <div className="relative mb-5 flex flex-col gap-3 rounded-2xl border border-[#0C7A8D]/20 bg-[#F4FAFB] py-3 pl-4 pr-11 sm:flex-row sm:items-center sm:pr-12" aria-label="Ideas for your next drive">
         <div className="flex min-w-0 flex-1 items-start gap-3"><Compass size={18} className="mt-0.5 flex-shrink-0 text-[#0C7A8D]" aria-hidden="true" />
         <p className="min-w-0 text-sm"><strong>Ideas for your next drive.</strong> <span className="text-muted-foreground">{stage ? `Next step from "${stage.summary.toLowerCase()}": ${stage.place.toLowerCase()}.` : "Pick a starting point to get suggestions and nearby routes."}</span></p></div>
@@ -213,9 +243,9 @@ export default function SharedSpaces({ uid, verified, disabled, onBusyChange, pa
         <button type="button" className="absolute right-2 top-2 rounded-md p-1.5 text-muted-foreground hover:bg-muted sm:top-1/2 sm:-translate-y-1/2" aria-label="Hide these ideas" onClick={() => { writeFlag(() => window.localStorage, hideCardKey(uid)); setHideStartCard(true); }}><X size={15} aria-hidden="true" /></button>
       </div>;
     })()}
-    {onDashboard && <SharedDashboard uid={uid} spaces={spaces} blocked={blocked} onNavigate={onNavigate} preferredSpace={dashboardSpace} onSelect={setDashboardSpace} onLogDrive={(spaceId, draft) => { setLogRequest({ spaceId, nonce: crypto.randomUUID(), draft }); onNavigate("logs"); }} />}
-    {(page === "logs" || visited.has("logs")) && <div hidden={page !== "logs"}><SharedPractice uid={uid} spaces={spaces} blocked={blocked} run={run} refreshKey={refreshKey} createdRoute={createdRoute} logRequest={logRequest} visible={page === "logs"} routesVersion={routesVersion} onCreateRoute={(spaceId) => { onNavigate("routes"); setRouteRequest({ spaceId, nonce: crypto.randomUUID() }); }} /></div>}
-    {(page === "routes" || visited.has("routes")) && <div hidden={page !== "routes"}><SharedRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} refreshKey={refreshKey} createRequest={routeRequest} activePage={page === "routes"} onDeleted={() => setRoutesVersion((value) => value + 1)} onCreated={(spaceId, routeId) => { setRoutesVersion((value) => value + 1); if (routeRequest?.spaceId === spaceId) { setCreatedRoute({ spaceId, routeId, nonce: crypto.randomUUID() }); setRouteRequest(null); onNavigate("logs"); } }} /></div>}
+    {onDashboard && <SharedDashboard uid={uid} spaces={spaces} blocked={blocked} onNavigate={onNavigate} preferredSpace={learnerId} onSelect={setLearnerId} onLogDrive={(spaceId, draft) => { setLogRequest({ spaceId, nonce: crypto.randomUUID(), draft }); onNavigate("logs"); }} />}
+    {(page === "logs" || visited.has("logs")) && <div hidden={page !== "logs"}><SharedPractice uid={uid} spaces={spaces} blocked={blocked} run={run} refreshKey={refreshKey} spaceId={learnerId} onSelectSpace={setLearnerId} onGuard={guardFor.logs} createdRoute={createdRoute} logRequest={logRequest} visible={page === "logs"} routesVersion={routesVersion} onCreateRoute={(spaceId) => { onNavigate("routes"); setRouteRequest({ spaceId, nonce: crypto.randomUUID() }); }} /></div>}
+    {(page === "routes" || visited.has("routes")) && <div hidden={page !== "routes"}><SharedRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} refreshKey={refreshKey} spaceId={learnerId} onSelectSpace={setLearnerId} onGuard={guardFor.routes} createRequest={routeRequest} activePage={page === "routes"} onDeleted={() => setRoutesVersion((value) => value + 1)} onCreated={(spaceId, routeId) => { setRoutesVersion((value) => value + 1); if (routeRequest?.spaceId === spaceId) { setCreatedRoute({ spaceId, routeId, nonce: crypto.randomUUID() }); setRouteRequest(null); onNavigate("logs"); } }} /></div>}
     {(page === "community" || visited.has("community")) && <div hidden={page !== "community"}><CommunityRoutes uid={uid} spaces={spaces} blocked={blocked} run={run} refreshKey={refreshKey} active={page === "community"} request={communityRequest} onSaved={() => setRoutesVersion((value) => value + 1)} /></div>}
     </Suspense>
     {page === "shared" && <div className="space-y-5">

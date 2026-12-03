@@ -92,7 +92,6 @@ export default function App() {
   const nav = sharedAccessEnabled ? navItems : navItems.filter((item) => ["requirements", "account", "privacy"].includes(item.id));
   const page = nav.some((item) => item.id === activeNav) ? activeNav : "account";
   const title = nav.find((item) => item.id === page)?.label ?? "Dashboard";
-  const today = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
   const tabs = nav.filter((item) => PHONE_TABS.includes(item.id));
   const more = nav.filter((item) => !PHONE_TABS.includes(item.id));
   const go = (id: string) => { setActiveNav(id); setMoreOpen(false); };
@@ -114,7 +113,9 @@ export default function App() {
     <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
       <header className="flex h-16 flex-shrink-0 items-center gap-3 border-b border-border bg-card px-4 sm:px-6">
         <span className="sm:hidden"><Logo withName={false} /></span>
-        <div><h1 className="text-lg font-bold leading-none text-foreground" style={heading}>{title}</h1><p className="mt-1 hidden text-xs text-muted-foreground sm:block">{today}</p></div>
+        <h1 className="min-w-0 truncate text-lg font-bold leading-none text-foreground" style={heading}>{title}</h1>
+        {/* The learner switcher is placed here by the shared-space pages. */}
+        <div id="learner-switcher" className="ml-auto flex min-w-0 justify-end" />
       </header>
       {page === "requirements" && <StateRequirements />}
       {page === "privacy" && <Privacy />}

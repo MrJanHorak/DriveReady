@@ -33,8 +33,7 @@ test("dashboard shows hours, recent drives and coverage, and Log a drive saves s
     await page.getByRole("button", { name: "Dashboard", exact: true }).click();
 
     const dashboard = page.getByLabel("Practice dashboard");
-    await page.getByRole("button", { name: /Change learner/ }).click();
-    await page.getByRole("option", { name: /Avery Example/ }).click();
+    await page.getByRole("combobox", { name: "Learner" }).selectOption({ label: "Avery Example" });
     await expect(dashboard.getByRole("img", { name: "3 of 40 hrs" })).toBeVisible();
     await expect(dashboard.getByText("37 hrs left")).toBeVisible();
     await expect(dashboard.getByText("1/6 hrs")).toBeVisible();
@@ -48,8 +47,7 @@ test("dashboard shows hours, recent drives and coverage, and Log a drive saves s
     await expect(dashboard.getByLabel("Saved routes")).toContainText("Avery Example loop");
 
     // Switch learners: totals and routes belong only to the chosen learner.
-    await page.getByRole("button", { name: /Change learner/ }).click();
-    await page.getByRole("option", { name: /Blake Example/ }).click();
+    await page.getByRole("combobox", { name: "Learner" }).selectOption({ label: "Blake Example" });
     await expect(dashboard.getByRole("img", { name: "0 of 40 hrs" })).toBeVisible();
     await expect(dashboard.getByText("No drives logged yet")).toBeVisible();
     await expect(dashboard.getByLabel("Saved routes")).toContainText("Blake Example loop");
@@ -57,7 +55,7 @@ test("dashboard shows hours, recent drives and coverage, and Log a drive saves s
 
     // Log a drive opens the form for Blake on Driving Logs.
     await dashboard.getByRole("button", { name: "Log a drive", exact: true }).click();
-    await expect(page.getByLabel("Practice learner")).toHaveValue(second.id);
+    await expect(page.getByRole("combobox", { name: "Learner" })).toHaveValue(second.id);
     const blakeRoute = (await second.collection("routes").get()).docs[0].id;
     await page.getByLabel("Choose a saved route").selectOption(blakeRoute);
     await page.getByLabel("Practice date").fill("2026-11-02");

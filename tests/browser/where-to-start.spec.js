@@ -56,7 +56,7 @@ test("supervisors set a starting point, find routes near them, and learners see 
 
     await page.getByRole("button", { name: "Use my location" }).click();
     await expect(page.getByText("Practicing around", { exact: false }).first()).toBeVisible();
-    await expect(page.getByText("Near my current location").first()).toBeVisible();
+    await expect(page.getByText("your current location").first()).toBeVisible();
 
     // The suggested community search opens near the saved location.
     await page.getByRole("button", { name: "Find a community route" }).click();

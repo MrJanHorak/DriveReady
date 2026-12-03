@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Clock, Map, Plus, Route as RouteIcon, AlertCircle, CheckCircle2 } from "lucide-react";
+import { ChevronRight, Clock, Map, Plus, Route as RouteIcon, AlertCircle, CheckCircle2 } from "lucide-react";
 import { readSharedDrives, readSharedRoutes } from "./sharedClient";
 import DriveTimer, { type TimerDraft } from "./DriveTimer";
 import { PRACTICE_CONDITIONS, PRACTICE_SKILLS } from "./practiceData";
@@ -14,8 +14,6 @@ type Route = { id: string; name: string; start: string; destination: string; geo
 
 const MAX_PAGES = 20;
 
-const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("") || "?";
-const roleLabel: Record<string, string> = { manager: "Managing supervisor", supervisor: "Supervisor", learner: "Learner" };
 export function formatDate(value: string) {
   const parsed = new Date(`${value}T12:00:00`);
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -28,15 +26,13 @@ const hours = (minutes: number) => Math.round((minutes / 60) * 10) / 10;
 
 // Mounted only while the dashboard is visible, so each visit shows fresh totals.
 export default function SharedDashboard({ uid, spaces, blocked, onNavigate, onLogDrive, preferredSpace, onSelect }: { uid: string; spaces: Space[]; blocked: boolean; onNavigate: (page: string) => void; onLogDrive: (spaceId: string, draft?: TimerDraft) => void; preferredSpace: string; onSelect: (spaceId: string) => void }) {
-  const [selected, setSelectedState] = useState(preferredSpace);
-  const setSelected = useCallback((next: string | ((current: string) => string)) => setSelectedState((current) => { const value = typeof next === "function" ? next(current) : next; if (value !== current) onSelect(value); return value; }), [onSelect]);
-  const [menuOpen, setMenuOpen] = useState(false);
+  // The learner comes from the top bar's switcher.
+  const selected = spaces.some((space) => space.id === preferredSpace) ? preferredSpace : spaces[0]?.id ?? "";
   const [drives, setDrives] = useState<Drive[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [partial, setPartial] = useState(false);
   const generation = useRef(0);
-  useEffect(() => { setSelected((current) => spaces.some((space) => space.id === current) ? current : spaces[0]?.id ?? ""); }, [spaces, setSelected]);
   const load = useCallback(async () => {
     const request = ++generation.current;
     setDrives([]); setRoutes([]); setPartial(false);
@@ -86,28 +82,6 @@ export default function SharedDashboard({ uid, spaces, blocked, onNavigate, onLo
 
   if (!spaces.length) return null;
   return <div className="space-y-5" aria-label="Practice dashboard">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="relative">
-        <button type="button" aria-haspopup="listbox" aria-expanded={menuOpen} aria-label={`Learner: ${space?.learnerName ?? "none"}. Change learner`} disabled={blocked} onClick={() => setMenuOpen((open) => !open)} className="flex items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2 text-sm transition-colors hover:bg-muted disabled:opacity-50">
-          <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0C7A8D] to-[#12B5C9] text-[10px] font-bold text-white" aria-hidden="true">{initials(space?.learnerName ?? "")}</span>
-          <span className="font-medium text-foreground">{space?.learnerName}</span>
-          <span className="hidden text-xs text-muted-foreground sm:inline">{space ? roleLabel[space.role] ?? space.role : ""}</span>
-          <ChevronDown size={13} className="text-muted-foreground" aria-hidden="true" />
-        </button>
-        {menuOpen && <>
-          <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
-          <ul role="listbox" aria-label="Choose a learner" className="absolute left-0 top-full z-50 mt-1 min-w-[240px] rounded-xl border border-border bg-card py-1.5 shadow-lg">
-            {spaces.map((item) => <li key={item.id} role="option" aria-selected={item.id === selected}>
-              <button type="button" className={`flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm transition-colors hover:bg-muted ${item.id === selected ? "font-semibold text-[#0C7A8D]" : "text-foreground"}`} onClick={() => { setSelected(item.id); setMenuOpen(false); }}>
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-[#0C7A8D] to-[#12B5C9] text-[10px] font-bold text-white" aria-hidden="true">{initials(item.learnerName)}</span>
-                <span className="flex-1">{item.learnerName}</span><span className="text-xs font-normal text-muted-foreground">{roleLabel[item.role] ?? item.role}</span>
-              </button>
-            </li>)}
-          </ul>
-        </>}
-      </div>
-      {canRecord && <button type="button" className={primaryButton} disabled={blocked} onClick={() => onLogDrive(selected)}><Plus size={15} aria-hidden="true" /> Log a drive</button>}
-    </div>
 
     <DriveTimer uid={uid} spaces={spaces} spaceId={selected} blocked={blocked} onLog={onLogDrive} />
     {state === "error" && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Could not load this learner’s practice. Check access and <button type="button" className="underline" onClick={() => void load()}>try again</button>.</p>}
@@ -135,9 +109,9 @@ export default function SharedDashboard({ uid, spaces, blocked, onNavigate, onLo
       </Card>
 
       <Card className="flex min-w-0 flex-col overflow-hidden" aria-label="Recent drives">
-        <CardHeader title="Recent drives" subtitle={drives.length ? `Last ${Math.min(drives.length, 5)} supervised sessions` : "No drives logged yet"} action={<button type="button" className="flex items-center gap-1 text-xs font-medium text-[#0C7A8D] hover:underline" onClick={() => onNavigate("logs")}>View all <ChevronRight size={12} aria-hidden="true" /></button>} />
+        <CardHeader title="Recent drives" subtitle={drives.length ? `Last ${Math.min(drives.length, 5)} supervised sessions` : "No drives logged yet"} action={<div className="flex flex-shrink-0 items-center gap-3"><button type="button" className="flex items-center gap-1 text-xs font-medium text-[#0C7A8D] hover:underline" onClick={() => onNavigate("logs")}>View all <ChevronRight size={12} aria-hidden="true" /></button>{canRecord && <button type="button" className={primaryButton} disabled={blocked} onClick={() => onLogDrive(selected)}><Plus size={15} aria-hidden="true" /> Log a drive</button>}</div>} />
         {state === "loading" && <p className="px-5 pb-5 text-sm text-muted-foreground">Loading practice…</p>}
-        {state === "ready" && !drives.length && <div className="flex flex-1 flex-col items-start gap-3 px-5 pb-5 text-sm text-muted-foreground"><p>When a supervisor logs a drive, it appears here with its route and the skills practiced.</p>{canRecord && <button type="button" className={ghostButton} disabled={blocked} onClick={() => onLogDrive(selected)}><Plus size={14} aria-hidden="true" /> Log the first drive</button>}</div>}
+        {state === "ready" && !drives.length && <div className="flex flex-1 flex-col items-start gap-3 px-5 pb-5 text-sm text-muted-foreground"><p>When a supervisor logs a drive, it appears here with its route and the skills practiced.</p></div>}
         {drives.length > 0 && <ul className="divide-y divide-border/60 border-t border-border lg:hidden" aria-label="Recent drives list">{drives.slice(0, 5).map((drive) => {
           const tags = [...(drive.practicedSkills ?? []), ...(drive.practicedConditions ?? [])];
           return <li key={drive.id} className="space-y-1.5 px-5 py-3.5">
