@@ -60,7 +60,7 @@ export default function PracticeLog({ uid, spaceId, learnerName, practiceState, 
   const generated = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   const period = drives?.length ? `${formatDate(drives[0].date)} – ${formatDate(drives[drives.length - 1].date)}` : "No drives yet";
 
-  return createPortal(<div className="print-log fixed inset-0 z-[2000] overflow-y-auto bg-[#1A2332]/60 p-3 sm:p-8" role="dialog" aria-modal="true" aria-label="Practice log">
+  return createPortal(<div className="print-log fixed inset-0 z-[2000] overflow-y-auto bg-[#262A2E]/60 p-3 sm:p-8" role="dialog" aria-modal="true" aria-label="Practice log">
     <div className="print-log-toolbar mx-auto mb-3 flex max-w-[860px] flex-wrap items-center justify-between gap-2">
       <p className="text-sm font-medium text-white">Preview · use Print to print or save as PDF</p>
       <div className="flex gap-2">
@@ -68,31 +68,31 @@ export default function PracticeLog({ uid, spaceId, learnerName, practiceState, 
         <button ref={closeButton} type="button" className={ghostButton} onClick={onClose}><X size={15} aria-hidden="true" /> Close</button>
       </div>
     </div>
-    <article className="print-log-sheet mx-auto max-w-[860px] rounded-2xl bg-white p-6 text-[#1A2332] shadow-xl sm:p-10" style={{ fontFamily: "'Inter', sans-serif" }}>
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[#1A2332]/15 pb-4">
+    <article className="print-log-sheet mx-auto max-w-[860px] rounded-2xl bg-white p-6 text-[#262A2E] shadow-xl sm:p-10" style={{ fontFamily: "'Atkinson Hyperlegible', Verdana, sans-serif" }}>
+      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[#262A2E]/15 pb-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-widest text-[#0C7A8D]" style={mono}>DriveReady · Supervised driving practice log</p>
+          <p className="text-[11px] font-semibold text-[#0B6E4F]" style={mono}>DriveReady · Supervised driving practice log</p>
           <h2 className="mt-1 text-2xl font-bold" style={heading}>{learnerName}</h2>
-          <p className="mt-1 text-sm text-[#6B7A8D]">{period}</p>
+          <p className="mt-1 text-sm text-[#4A5157]">{period}</p>
         </div>
-        <p className="text-right text-xs text-[#6B7A8D]">Generated {generated}</p>
+        <p className="text-right text-xs text-[#4A5157]">Generated {generated}</p>
       </header>
 
       {error && <p role="status" className="mt-6 text-sm">Could not load the practice log. Close it and try again.</p>}
-      {!drives && !error && <p className="mt-6 text-sm text-[#6B7A8D]">Loading drives…</p>}
+      {!drives && !error && <p className="mt-6 text-sm text-[#4A5157]">Loading drives…</p>}
       {drives && <>
         <section aria-label="Practice totals" className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[["Drives", String(drives.length), ""], ["Total", formatDuration(total), rule ? `of ${rule.hours} h` : ""], ["Day", formatDuration(total - night), rule ? `of ${rule.hours - rule.nightHours} h` : ""], ["Night", formatDuration(night), rule ? `of ${rule.nightHours} h` : ""]].map(([label, value, target]) =>
-            <div key={label} className="rounded-xl border border-[#1A2332]/12 p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7A8D]" style={mono}>{label}</p>
-              <p className="text-xl font-bold text-[#0C7A8D]" style={heading}>{value}</p>
-              {target && <p className="text-[11px] text-[#6B7A8D]">{target}</p>}
+            <div key={label} className="rounded-xl border border-[#262A2E]/12 p-3">
+              <p className="text-[10px] font-semibold text-[#4A5157]" style={mono}>{label}</p>
+              <p className="text-xl font-bold text-[#0B6E4F]" style={heading}>{value}</p>
+              {target && <p className="text-[11px] text-[#4A5157]">{target}</p>}
             </div>)}
         </section>
         {partial && <p className="mt-3 text-xs">This log includes the first {drives.length} drives only.</p>}
         {drives.length > 0 ? <table className="mt-6 w-full border-collapse text-left text-[12px]">
-          <thead><tr className="border-b-2 border-[#1A2332]/20">{["Date", "Route", "Duration", "Night", "Practiced", "Supervisor", "Notes"].map((h) => <th key={h} scope="col" className="py-2 pr-3 align-bottom text-[10px] font-semibold uppercase tracking-wider text-[#6B7A8D]" style={mono}>{h}</th>)}</tr></thead>
-          <tbody>{drives.map((drive) => <tr key={drive.id} className="border-b border-[#1A2332]/10 align-top">
+          <thead><tr className="border-b-2 border-[#262A2E]/20">{["Date", "Route", "Duration", "Night", "Practiced", "Supervisor", "Notes"].map((h) => <th key={h} scope="col" className="py-2 pr-3 align-bottom text-[10px] font-semibold text-[#4A5157]" style={mono}>{h}</th>)}</tr></thead>
+          <tbody>{drives.map((drive) => <tr key={drive.id} className="border-b border-[#262A2E]/10 align-top">
             <td className="whitespace-nowrap py-2 pr-3">{formatDate(drive.date)}</td>
             <td className="py-2 pr-3">{drive.routeSnapshot?.name ?? "—"}</td>
             <td className="whitespace-nowrap py-2 pr-3">{formatDuration(drive.minutes)}</td>
@@ -101,12 +101,12 @@ export default function PracticeLog({ uid, spaceId, learnerName, practiceState, 
             <td className="py-2 pr-3 break-all">{drive.supervisorPresentUid ? supervisors[drive.supervisorPresentUid] ?? "Supervisor" : "—"}</td>
             <td className="py-2 pr-3">{drive.notes || "—"}{drive.learnerReflection && <span className="mt-1 block italic text-muted-foreground">Learner: {drive.learnerReflection}</span>}</td>
           </tr>)}</tbody>
-          <tfoot><tr className="border-t-2 border-[#1A2332]/20 font-semibold"><td className="py-2 pr-3">Total</td><td /><td className="whitespace-nowrap py-2 pr-3">{formatDuration(total)}</td><td className="whitespace-nowrap py-2 pr-3">{formatDuration(night)}</td><td colSpan={3} /></tr></tfoot>
+          <tfoot><tr className="border-t-2 border-[#262A2E]/20 font-semibold"><td className="py-2 pr-3">Total</td><td /><td className="whitespace-nowrap py-2 pr-3">{formatDuration(total)}</td><td className="whitespace-nowrap py-2 pr-3">{formatDuration(night)}</td><td colSpan={3} /></tr></tfoot>
         </table> : <p className="mt-6 text-sm">No drives have been logged for {learnerName} yet.</p>}
         <section aria-label="Signatures" className="mt-10 grid gap-8 sm:grid-cols-2">
-          {["Parent or guardian", "Date"].map((label) => <div key={label}><div className="h-8 border-b border-[#1A2332]/40" /><p className="mt-1 text-xs text-[#6B7A8D]">{label}</p></div>)}
+          {["Parent or guardian", "Date"].map((label) => <div key={label}><div className="h-8 border-b border-[#262A2E]/40" /><p className="mt-1 text-xs text-[#4A5157]">{label}</p></div>)}
         </section>
-        <footer className="mt-8 border-t border-[#1A2332]/15 pt-3 text-[11px] leading-relaxed text-[#6B7A8D]">
+        <footer className="mt-8 border-t border-[#262A2E]/15 pt-3 text-[11px] leading-relaxed text-[#4A5157]">
           A personal record kept in DriveReady, not an official form. {rule ? rule.logNote : "Check your state’s licensing agency for the hours and forms it requires."} Supervisors and night minutes are as recorded by the family and are not independently verified.
         </footer>
       </>}

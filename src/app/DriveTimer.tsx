@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { confirmDialog } from "./ConfirmDialog";
 import { Pause, Play, Square, Timer, Trash2 } from "lucide-react";
 import { TIMER_EVENT, elapsedMs, formatElapsed, loadTimer, pauseTimer, resumeTimer, saveTimer, startTimer, stopTimer, timerDraft, timerStatus, timerStorageKey } from "./timerState";
 import type { DriveTimer as Timer_ } from "./timerState";
-import { Card, ghostButton, heading, mono, primaryButton } from "./design";
+import { Card, actionButton, ghostButton, heading, mono, primaryButton } from "./design";
 
 type Space = { id: string; learnerName: string; role: string };
 export type TimerDraft = { date: string; minutes: number; startedAt: number; endedAt: number; capped: boolean; hadPauses: boolean };
@@ -51,19 +52,17 @@ export default function DriveTimer({ uid, spaces, spaceId, blocked, onLog }: { u
   const canStart = !!current && ["manager", "supervisor"].includes(current.role);
   if (!timer && !canStart) return null;
 
-  if (!timer) return <Card className="flex flex-wrap items-center justify-between gap-3 p-4" aria-label="Drive timer">
-    <div className="flex min-w-0 items-start gap-3">
-      <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-[#E4EFF2] text-[#0C7A8D]" aria-hidden="true"><Timer size={18} /></span>
-      <div className="min-w-0"><h2 className="text-sm font-bold" style={heading}>Drive timer</h2><p className="text-xs text-muted-foreground">Start it as {current?.learnerName ?? "the learner"} sets off. The passenger should run it, not the driver.</p></div>
-    </div>
-    <button type="button" className={primaryButton} disabled={blocked} onClick={() => update(startTimer(spaceId, Date.now()))}><Play size={14} aria-hidden="true" /> Start drive timer</button>
-  </Card>;
+  // Idle: the screen's main action, in lane-line yellow.
+  if (!timer) return <section aria-label="Drive timer" className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+    <button type="button" className={`${actionButton} h-14 w-full sm:w-auto sm:min-w-[260px]`} style={heading} disabled={blocked} onClick={() => update(startTimer(spaceId, Date.now()))}><Play size={18} fill="currentColor" aria-hidden="true" /> Start drive timer</button>
+    <p className="text-center text-[13px] text-muted-foreground sm:text-left">Start it as {current?.learnerName ?? "the learner"} sets off. The passenger runs the timer, not the driver.</p>
+  </section>;
 
   const status = timerStatus(timer);
   const space = spaces.find((item) => item.id === timer.spaceId);
   const startedLabel = new Date(timer.startedAt).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" });
-  const discard = () => {
-    if (!window.confirm("Discard this timed drive? It won't be logged.")) return;
+  const discard = async () => {
+    if (!(await confirmDialog({ title: "Discard this timed drive?", message: "The time won't be logged.", confirmLabel: "Discard drive", danger: true }))) return;
     update(null);
   };
   const log = () => {
@@ -71,13 +70,13 @@ export default function DriveTimer({ uid, spaces, spaceId, blocked, onLog }: { u
     update(stopped);
     onLog(stopped.spaceId, timerDraft(stopped, Date.now()));
   };
-  return <Card className={`p-4 ${status === "running" ? "border-[#0C7A8D]/40 bg-[#F4FAFB]" : ""}`} aria-label="Drive timer">
+  return <Card className={`p-4 ${status === "running" ? "border-[#0B6E4F]/40 bg-[#F2F7F4]" : ""}`} aria-label="Drive timer">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div className="flex min-w-0 items-center gap-4">
-        <span className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl ${status === "running" ? "bg-[#0C7A8D] text-white" : "bg-[#E4EFF2] text-[#0C7A8D]"}`} aria-hidden="true"><Timer size={20} /></span>
+        <span className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl ${status === "running" ? "bg-[#0B6E4F] text-white" : "bg-[#E2EEE8] text-[#0B6E4F]"}`} aria-hidden="true"><Timer size={20} /></span>
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>{status === "running" ? "Drive in progress" : status === "paused" ? "Paused" : "Drive finished"} · {space?.learnerName ?? "learner no longer available"}</p>
-          <p className="text-3xl font-bold tabular-nums text-[#0C7A8D]" style={{ ...heading, lineHeight: 1.15 }} role="timer" aria-label="Driving time">{formatElapsed(elapsedMs(timer, now))}</p>
+          <p className="text-[11px] font-semibold text-muted-foreground" style={mono}>{status === "running" ? "Drive in progress" : status === "paused" ? "Paused" : "Drive finished"} · {space?.learnerName ?? "learner no longer available"}</p>
+          <p className="text-3xl font-bold tabular-nums text-[#0B6E4F]" style={{ ...heading, lineHeight: 1.15 }} role="timer" aria-label="Driving time">{formatElapsed(elapsedMs(timer, now))}</p>
           <p className="text-xs text-muted-foreground">Started {startedLabel}{timer.pausedMs > 0 || status === "paused" ? " · pauses not counted" : ""}</p>
         </div>
       </div>

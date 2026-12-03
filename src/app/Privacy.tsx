@@ -20,7 +20,7 @@ export default function Privacy() {
   return <main className="relative flex-1 overflow-auto p-4 pb-24 sm:p-6" aria-label="Privacy notice"><div className="mx-auto max-w-3xl">
     <Card className="space-y-6 p-6 sm:p-8">
       <header>
-        <p className="text-[11px] font-semibold uppercase tracking-widest text-[#0C7A8D]" style={mono}>Privacy · updated {PRIVACY_UPDATED}</p>
+        <p className="text-[11px] font-semibold text-[#0B6E4F]" style={mono}>Privacy · updated {PRIVACY_UPDATED}</p>
         <h2 className="mt-1 text-xl font-bold" style={heading}>What DriveReady keeps, and who can see it</h2>
         <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">DriveReady is a development preview. Please use fictional names, notes and places. This notice explains what the app does today; it is not legal advice, and a full privacy policy will be needed before real families use it.</p>
       </header>
@@ -73,7 +73,7 @@ export default function Privacy() {
       </Section>
 
       <Section title="Questions and requests">
-        <p>To ask what is stored about you, to correct something, or for help deleting data, email <a className="font-medium text-[#0C7A8D] underline" href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a>.</p>
+        <p>To ask what is stored about you, to correct something, or for help deleting data, email <a className="font-medium text-[#0B6E4F] underline" href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a>.</p>
         {privacyContactIsPlaceholder && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">This address is a placeholder and isn’t monitored yet.</p>}
       </Section>
     </Card>

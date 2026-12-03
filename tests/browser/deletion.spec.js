@@ -35,7 +35,6 @@ test("supervisors can delete drives and routes, leave a space, and the manager c
     await batch.commit();
 
     const page = await managerContext.newPage();
-    page.on("dialog", (dialog) => dialog.accept());
     await signIn(page, manager.email);
 
     // Delete one drive.
@@ -43,6 +42,17 @@ test("supervisors can delete drives and routes, leave a space, and the manager c
     const history = page.getByRole("list", { name: "Shared practice history" });
     await expect(history.locator(":scope > li")).toHaveCount(2);
     await history.locator(":scope > li").filter({ hasText: "Oct 2, 2026" }).getByRole("button", { name: "Delete", exact: true }).click();
+    // An in-app dialog asks first; Cancel keeps the drive.
+    const driveDialog = page.getByRole("alertdialog", { name: "Delete the drive from Oct 2, 2026?" });
+    await expect(driveDialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await driveDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(driveDialog).toHaveCount(0);
+    await expect(history.locator(":scope > li")).toHaveCount(2);
+    await history.locator(":scope > li").filter({ hasText: "Oct 2, 2026" }).getByRole("button", { name: "Delete", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(driveDialog).toHaveCount(0);
+    await history.locator(":scope > li").filter({ hasText: "Oct 2, 2026" }).getByRole("button", { name: "Delete", exact: true }).click();
+    await driveDialog.getByRole("button", { name: "Delete drive" }).click();
     await expect(page.getByText("Practice drive deleted.")).toBeVisible();
     await expect(history.locator(":scope > li")).toHaveCount(1);
     expect((await space.collection("drives").doc(dropDrive).get()).exists).toBe(false);
@@ -52,6 +62,7 @@ test("supervisors can delete drives and routes, leave a space, and the manager c
     const routes = page.getByRole("list", { name: "Shared routes" });
     await routes.locator("summary").first().click();
     await routes.getByRole("button", { name: "Delete route" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete route" }).click();
     await expect(page.getByText("Route deleted.")).toBeVisible();
     await expect(routes.locator(":scope > li")).toHaveCount(0);
     expect((await space.collection("drives").doc(keepDrive).get()).data().routeSnapshot.name).toBe("Doomed route");
@@ -62,11 +73,11 @@ test("supervisors can delete drives and routes, leave a space, and the manager c
 
     // The supervisor leaves.
     const supervisorPage = await supervisorContext.newPage();
-    supervisorPage.on("dialog", (dialog) => dialog.accept());
     await signIn(supervisorPage, supervisor.email);
     await supervisorPage.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "People & access", exact: true }).click();
     const spacesList = supervisorPage.getByRole("list", { name: "Shared spaces" });
     await spacesList.getByRole("button", { name: "Leave space" }).click();
+    await supervisorPage.getByRole("alertdialog", { name: "Leave Casey Delete’s space?" }).getByRole("button", { name: "Leave space" }).click();
     await expect(supervisorPage.getByText("You left Casey Delete’s space.")).toBeVisible();
     await expect(spacesList).toBeHidden();
     expect((await space.collection("members").doc(supervisor.uid).get()).data().active).toBe(false);

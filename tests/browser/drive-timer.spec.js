@@ -72,8 +72,8 @@ test("the drive timer survives a reload, excludes pauses, fills the drive form a
 
     // Discarding asks first and leaves nothing behind.
     await logsCard.getByRole("button", { name: "Start drive timer" }).click();
-    page.once("dialog", (dialog) => dialog.accept());
     await logsCard.getByRole("button", { name: "Discard timed drive" }).click();
+    await page.getByRole("alertdialog", { name: "Discard this timed drive?" }).getByRole("button", { name: "Discard drive" }).click();
     await expect(logsCard.getByRole("button", { name: "Start drive timer" })).toBeVisible();
     expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("driveready.driveTimer")))).toEqual([]);
   } finally {

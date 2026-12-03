@@ -189,9 +189,9 @@ test("a manager shares a route, another family saves and reports it, and a moder
     await expect(reports).toContainText("No open reports.");
 
     // Family A stops sharing; it disappears for everyone, but B keeps its copy.
-    page.on("dialog", (dialog) => dialog.accept());
     if (!(await item.locator("details").evaluate((element) => element.open))) await item.locator("summary").click();
     await item.getByRole("button", { name: "Stop sharing" }).click();
+    await page.getByRole("alertdialog", { name: /Stop sharing/ }).getByRole("button", { name: "Stop sharing" }).click();
     await expect(page.getByText("is no longer shared.", { exact: false })).toBeVisible();
     await revisit(saverPage, "Community");
     await saverPage.getByRole("combobox", { name: "Skill" }).selectOption("");

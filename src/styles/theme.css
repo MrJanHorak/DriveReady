@@ -2,43 +2,43 @@
 
 :root {
   --font-size: 16px;
-  --background: #EFF3F7;
-  --foreground: #1A2332;
+  --background: #ECEEEA;
+  --foreground: #262A2E;
   --card: #ffffff;
-  --card-foreground: #1A2332;
+  --card-foreground: #262A2E;
   --popover: #ffffff;
-  --popover-foreground: #1A2332;
-  --primary: #0C7A8D;
+  --popover-foreground: #262A2E;
+  --primary: #0B6E4F;
   --primary-foreground: #ffffff;
-  --secondary: #E4EFF2;
-  --secondary-foreground: #0C7A8D;
-  --muted: #E8EFF5;
-  --muted-foreground: #6B7A8D;
-  --accent: #12B5C9;
-  --accent-foreground: #ffffff;
+  --secondary: #E2EEE8;
+  --secondary-foreground: #0B6E4F;
+  --muted: #E3E6E1;
+  --muted-foreground: #4A5157;
+  --accent: #F4C430;
+  --accent-foreground: #262A2E;
   --destructive: #D4183D;
   --destructive-foreground: #ffffff;
-  --border: rgba(26, 35, 50, 0.09);
+  --border: rgba(38, 42, 46, 0.12);
   --input: transparent;
-  --input-background: #F0F5F8;
-  --switch-background: #B4C5D0;
+  --input-background: #F2F3F0;
+  --switch-background: #B9BEB8;
   --font-weight-medium: 500;
   --font-weight-normal: 400;
-  --ring: #12B5C9;
-  --chart-1: #0C7A8D;
-  --chart-2: #12B5C9;
+  --ring: #0B6E4F;
+  --chart-1: #0B6E4F;
+  --chart-2: #F4C430;
   --chart-3: #3B82F6;
   --chart-4: #F59E0B;
   --chart-5: #10B981;
   --radius: 0.75rem;
   --sidebar: #ffffff;
-  --sidebar-foreground: #1A2332;
-  --sidebar-primary: #0C7A8D;
+  --sidebar-foreground: #262A2E;
+  --sidebar-primary: #0B6E4F;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #E4EFF2;
-  --sidebar-accent-foreground: #0C7A8D;
-  --sidebar-border: rgba(26, 35, 50, 0.08);
-  --sidebar-ring: #12B5C9;
+  --sidebar-accent: #E2EEE8;
+  --sidebar-accent-foreground: #0B6E4F;
+  --sidebar-border: rgba(38, 42, 46, 0.10);
+  --sidebar-ring: #0B6E4F;
 }
 
 .dark {
@@ -178,4 +178,27 @@
     font-weight: var(--font-weight-normal);
     line-height: 1.5;
   }
+}
+
+/* Dropdowns with class dr-select (the learner switcher, Save to): the open list matches
+   the road-sign look where the browser allows styling it (customizable select, Chrome
+   and Edge 135+). Other browsers keep their own menu. */
+@supports (appearance: base-select) {
+  .dr-select, .dr-select::picker(select) { appearance: base-select; }
+  .dr-select { display: flex; align-items: center; gap: 8px; padding-right: 12px; cursor: pointer; }
+  .dr-select::picker-icon { color: #262A2E; transition: rotate 0.15s; }
+  .dr-select:open::picker-icon { rotate: 180deg; }
+  .dr-select::picker(select) {
+    margin-top: 6px; padding: 4px; min-width: anchor-size(width);
+    background: #FFFFFF; border: 1.5px solid #262A2E; border-radius: 10px;
+    box-shadow: 0 10px 24px rgba(38, 42, 46, 0.14);
+  }
+  .dr-select option {
+    padding: 10px 12px; border-radius: 6px; color: #262A2E;
+    font: 700 15px 'Atkinson Hyperlegible', Verdana, sans-serif;
+  }
+  .dr-select option::checkmark { color: #0B6E4F; }
+  .dr-select option:hover, .dr-select option:focus-visible { background: #E2EEE8; color: #08523B; outline: none; }
+  .dr-select option:checked { background: #0B6E4F; color: #FFFFFF; }
+  .dr-select option:checked::checkmark { color: #F4C430; }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Circle, Compass, Map as MapIcon, Route as RouteIcon, Timer } from "lucide-react";
+import { CheckCircle2, Circle, Map as MapIcon, Route as RouteIcon, Timer } from "lucide-react";
 import { readSharedDrives, readSharedMembers, sharedAccessRequest } from "./sharedClient";
 import { FOCUS_CHOICES, MAX_FOCUS, START_STAGES, nextDriveIdeas } from "./startGuide";
 import { PRACTICE_SKILLS } from "./practiceData";
@@ -17,7 +17,7 @@ function Step({ done, children }: { done?: boolean; children: React.ReactNode })
   return <li className="flex items-start gap-2.5 text-sm">{done ? <CheckCircle2 size={17} className="mt-0.5 flex-shrink-0 text-emerald-600" aria-label="Done" /> : <Circle size={17} className="mt-0.5 flex-shrink-0 text-slate-300" aria-hidden="true" />}<span className="min-w-0">{children}</span></li>;
 }
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((item, index) => item === b[index]);
-const link = "text-[#0C7A8D] underline";
+const link = "text-[#0B6E4F] underline";
 
 // Optional guidance for getting going: a starting point for each learner, ideas for the
 // next drive and where to find routes. Suggestions only, never a required plan or a check.
@@ -80,14 +80,11 @@ export default function WhereToStart({ uid, spaces, blocked, run, onNavigate, on
   }
 
   return <div className="space-y-5" aria-label="Where to start">
-    <Card className="overflow-hidden">
-      <div className="bg-gradient-to-r from-[#0C7A8D] to-[#12B5C9] px-5 py-5 text-white">
-        <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-white/80" style={mono}><Compass size={13} aria-hidden="true" />Where to start</p>
-        <h2 className="mt-1 text-xl font-bold" style={heading}>{space?.role === "learner" ? "Ideas to try with your supervisor" : "A few ideas to get going"}</h2>
-        <p className="mt-1 max-w-2xl text-sm text-white/85">Use what helps and skip what doesn't. Every family goes at its own pace, and you can come back here any time.</p>
-      </div>
-    </Card>
-    {message && <p role="status" className="rounded-lg bg-[#E4EFF2] p-3 text-sm text-[#095969]">{message}</p>}
+    <div className="max-w-2xl">
+      <h2 className="text-2xl font-extrabold" style={heading}>{space?.role === "learner" ? "Ideas to try with your supervisor" : "A few ideas to get going"}</h2>
+      <p className="mt-1 text-[15px] text-muted-foreground">Use what helps and skip what doesn't. Every family goes at its own pace, and you can come back here any time.</p>
+    </div>
+    {message && <p role="status" className="rounded-lg bg-[#E2EEE8] p-3 text-sm text-[#08523B]">{message}</p>}
 
     {!spaces.length && <Card className="p-5" aria-label="Add your learner">
       <h2 className="text-base font-bold" style={heading}>First, add your learner</h2>
@@ -103,14 +100,14 @@ export default function WhereToStart({ uid, spaces, blocked, run, onNavigate, on
           {canEdit ? <>
             <fieldset>
               <legend className="text-sm font-semibold">How much has {learnerName} driven?</legend>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">{START_STAGES.map((item) => <label key={item.id} className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm transition-colors ${stage === item.id ? "border-[#0C7A8D] bg-[#F4FAFB]" : "border-border hover:border-[#0C7A8D]/40"}`}>
-                <input type="radio" name={`stage-${space.id}`} value={item.id} checked={stage === item.id} onChange={() => { setStage(item.id); setMessage(""); }} className="accent-[#0C7A8D]" />{item.answer}
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">{START_STAGES.map((item) => <label key={item.id} className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm transition-colors ${stage === item.id ? "border-[#0B6E4F] bg-[#F2F7F4]" : "border-border hover:border-[#0B6E4F]/40"}`}>
+                <input type="radio" name={`stage-${space.id}`} value={item.id} checked={stage === item.id} onChange={() => { setStage(item.id); setMessage(""); }} className="accent-[#0B6E4F]" />{item.answer}
               </label>)}</div>
               {stage && <button type="button" className="mt-2 text-xs text-muted-foreground underline" onClick={() => setStage("")}>Not sure. Clear this answer.</button>}
             </fieldset>
             <fieldset>
               <legend className="text-sm font-semibold">Anything you'd like to focus on? <span className="font-normal text-muted-foreground">(optional, up to {MAX_FOCUS})</span></legend>
-              <div className="mt-2 flex flex-wrap gap-1.5">{FOCUS_CHOICES.map((item) => <button key={item} type="button" aria-pressed={focus.includes(item)} disabled={!focus.includes(item) && focus.length >= MAX_FOCUS} onClick={() => toggleFocus(item)} className={`rounded-md border px-2 py-0.5 text-xs font-medium disabled:opacity-40 ${focus.includes(item) ? "border-[#0C7A8D] bg-[#0C7A8D] text-white" : "border-border bg-card text-muted-foreground hover:text-foreground"}`} style={mono}>{item}</button>)}</div>
+              <div className="mt-2 flex flex-wrap gap-1.5">{FOCUS_CHOICES.map((item) => <button key={item} type="button" aria-pressed={focus.includes(item)} disabled={!focus.includes(item) && focus.length >= MAX_FOCUS} onClick={() => toggleFocus(item)} className={`rounded-md border px-2 py-0.5 text-xs font-medium disabled:opacity-40 ${focus.includes(item) ? "border-[#0B6E4F] bg-[#0B6E4F] text-white" : "border-border bg-card text-muted-foreground hover:text-foreground"}`} style={mono}>{item}</button>)}</div>
             </fieldset>
             <div className="flex flex-wrap items-center gap-3"><button type="button" className={primaryButton} disabled={blocked || !unsaved} onClick={save}>Save starting point</button>{unsaved && <span className="text-xs text-muted-foreground">Not saved yet: the ideas below already reflect your answers.</span>}</div>
           </> : <div className="text-sm">
@@ -141,12 +138,12 @@ export default function WhereToStart({ uid, spaces, blocked, run, onNavigate, on
             </li>
             <li>
               <h3 className="text-sm font-bold" style={heading}>2. Try this next drive</h3>
-              <div className="mt-2 rounded-xl border border-[#0C7A8D]/20 bg-[#F4FAFB] p-4">
+              <div className="mt-2 rounded-xl border border-[#0B6E4F]/20 bg-[#F2F7F4] p-4">
                 <p className="text-sm"><strong>{ideas.stage.place}</strong> · {ideas.stage.minutes}</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">{ideas.stage.when}</p>
-                <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>Skills to try</p>
+                <p className="mt-3 text-[11px] font-semibold text-muted-foreground" style={mono}>Skills to try</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">{ideas.skills.map((item) => <SkillTag key={item} label={item} />)}</div>
-                <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" style={mono}>Conditions</p>
+                <p className="mt-3 text-[11px] font-semibold text-muted-foreground" style={mono}>Conditions</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">{ideas.conditions.map((item) => <SkillTag key={item} label={item} />)}</div>
                 <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-muted-foreground">{ideas.stage.tips.map((tip) => <li key={tip}>{tip}</li>)}</ul>
                 <div className="mt-4 flex flex-wrap gap-2">

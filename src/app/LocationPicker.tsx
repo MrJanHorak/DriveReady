@@ -17,7 +17,7 @@ export function usePracticeLocation(uid: string) {
   return location;
 }
 
-const field = "min-w-0 flex-1 rounded-xl border border-border bg-background px-3.5 py-2 text-sm outline-none transition-all focus:border-[#0C7A8D] focus:ring-2 focus:ring-[#0C7A8D]/15";
+const field = "min-w-0 flex-1 rounded-xl border border-border bg-background px-3.5 py-2 text-sm outline-none transition-all focus:border-[#0B6E4F] focus:ring-2 focus:ring-[#0B6E4F]/15";
 
 // Asks where the family usually practices. Rounded to about 1 km, kept in this browser.
 export default function PracticeLocationPicker({ uid, onSaved }: { uid: string; onSaved?: (location: PracticeLocation) => void }) {
@@ -33,8 +33,8 @@ export default function PracticeLocationPicker({ uid, onSaved }: { uid: string; 
     finally { setState("idle"); }
   }
   if (location && !editing) return <div className="flex flex-wrap items-center gap-2 text-sm">
-    <MapPin size={15} className="text-[#0C7A8D]" aria-hidden="true" /><span>Practicing around <strong>{location.label}</strong></span>
-    <button type="button" className="text-xs text-[#0C7A8D] underline" onClick={() => setEditing(true)}>Change</button>
+    <MapPin size={15} className="text-[#0B6E4F]" aria-hidden="true" /><span>Practicing around <strong>{location.label}</strong></span>
+    <button type="button" className="text-xs text-[#0B6E4F] underline" onClick={() => setEditing(true)}>Change</button>
     <button type="button" className="text-xs text-muted-foreground underline" onClick={() => forgetPracticeLocation(uid)}>Forget</button>
   </div>;
   return <form className="space-y-2" aria-label="Practice location" onSubmit={(event) => { event.preventDefault(); void choose(() => lookUpPlace(text)); }}>

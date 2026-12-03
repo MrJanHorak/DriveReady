@@ -1,11 +1,14 @@
-// Visual building blocks carried over from the original Figma dashboard design.
+// Visual building blocks for the road-sign look: highway-sign green, lane-line yellow,
+// asphalt and concrete; Overpass headings over Atkinson Hyperlegible text.
 // Keep page components focused on data and behaviour; reuse these for the look.
 import type { ReactNode } from "react";
 import { decodeRoutePolyline } from "./routePolyline";
 import type { RoutePoint } from "./RouteMap";
 
-export const heading = { fontFamily: "'Plus Jakarta Sans', sans-serif" };
-export const mono = { fontFamily: "'JetBrains Mono', monospace" };
+export const heading = { fontFamily: "Overpass, 'Arial Narrow', sans-serif", letterSpacing: "-0.01em" };
+// Small labels, figures and tags use the body face (no monospace in this look).
+export const mono = { fontFamily: "'Atkinson Hyperlegible', Verdana, sans-serif" };
+export const ROAD = { green: "#0B6E4F", yellow: "#F4C430", asphalt: "#262A2E", concrete: "#ECEEEA", unpaved: "#C9CEC8", night: "#24346B" };
 
 export function Card({ children, className = "", ...rest }: { children: ReactNode; className?: string } & React.HTMLAttributes<HTMLElement>) {
   return <section className={`rounded-2xl border border-border bg-card ${className}`} {...rest}>{children}</section>;
@@ -19,51 +22,49 @@ export function CardHeader({ title, subtitle, action, divided = false }: { title
 }
 
 export function Badge({ children }: { children: ReactNode }) {
-  return <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-[#0C7A8D]/15 bg-[#E4EFF2] px-2 py-0.5 text-[10px] font-semibold text-[#0C7A8D]" style={mono}>{children}</span>;
+  return <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-[#E2EEE8] px-2 py-0.5 text-xs font-bold text-[#08523B]" style={mono}>{children}</span>;
 }
 
-// One stable colour per catalogue label, as in the Figma skill chips.
-const tagColours: Record<string, string> = {
-  "Starting and stopping": "bg-teal-50 text-teal-700 border-teal-100",
-  "Turns": "bg-cyan-50 text-cyan-700 border-cyan-100",
-  "Intersections": "bg-orange-50 text-orange-700 border-orange-100",
-  "Lane changes": "bg-indigo-50 text-indigo-700 border-indigo-100",
-  "Parking": "bg-violet-50 text-violet-700 border-violet-100",
-  "Backing up": "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-100",
-  "Highway merging": "bg-blue-50 text-blue-700 border-blue-100",
-  "Roundabouts": "bg-emerald-50 text-emerald-700 border-emerald-100",
-  "Mirror and blind-spot checks": "bg-yellow-50 text-yellow-800 border-yellow-100",
-  "Speed control": "bg-purple-50 text-purple-700 border-purple-100",
-  "Following distance": "bg-stone-100 text-stone-700 border-stone-200",
-  "Night driving": "bg-slate-100 text-slate-700 border-slate-200",
-  "Residential roads": "bg-amber-50 text-amber-700 border-amber-100",
-  "City traffic": "bg-rose-50 text-rose-700 border-rose-100",
-  "Highway": "bg-blue-50 text-blue-700 border-blue-100",
-  "Rural roads": "bg-lime-50 text-lime-700 border-lime-100",
-  "Light traffic": "bg-green-50 text-green-700 border-green-100",
-  "Heavy traffic": "bg-red-50 text-red-700 border-red-100",
-  "Rain": "bg-sky-50 text-sky-700 border-sky-100",
-};
+// Skills and conditions: one quiet style; colour is kept for meaning, not decoration.
 export function SkillTag({ label, count, muted = false }: { label: string; count?: number; muted?: boolean }) {
-  const colour = muted ? "bg-card text-muted-foreground border-dashed border-[#B4C5D0]" : tagColours[label] ?? "bg-gray-50 text-gray-600 border-gray-100";
-  return <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium ${colour}`} style={mono}>{label}{count ? <span className="opacity-60">×{count}</span> : null}</span>;
+  const colour = muted ? "border-dashed border-[#9AA09A] bg-transparent text-muted-foreground" : "border-[#262A2E]/15 bg-card text-foreground";
+  return <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[13px] ${colour}`} style={mono}>{label}{count ? <span className="text-muted-foreground">×{count}</span> : null}</span>;
 }
 
-export function ProgressRing({ value, max, unit = "hrs" }: { value: number; max: number; unit?: string }) {
-  const r = 72, circ = 2 * Math.PI * r, share = max > 0 ? Math.min(value / max, 1) : 0;
+/**
+ * Hours as a road: paved (asphalt, yellow centre line) up to the hours logged, unpaved
+ * beyond, a car where the learner is and green markers along the way. The SVG scales
+ * to its container's width.
+ */
+export function RoadProgress({ value, max, unit = "hrs", markers = 4 }: { value: number; max: number; unit?: string; markers?: number }) {
+  const W = 340, share = max > 0 ? Math.min(value / max, 1) : 0, x = Math.max(share * W, 0);
   const shown = Number.isInteger(value) ? value : value.toFixed(1);
-  return <div className="relative flex items-center justify-center" style={{ width: 180, height: 180 }} role="img" aria-label={`${shown} of ${max} ${unit}`}>
-    <svg width="180" height="180" viewBox="0 0 180 180" className="-rotate-90" aria-hidden="true">
-      <circle cx="90" cy="90" r={r} fill="none" stroke="#E4EFF2" strokeWidth="12" />
-      <circle cx="90" cy="90" r={r} fill="none" stroke="url(#ringGrad)" strokeWidth="12" strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={circ * (1 - share)} style={{ transition: "stroke-dashoffset 1s ease" }} />
-      <defs><linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stopColor="#0C7A8D" /><stop offset="100%" stopColor="#12B5C9" /></linearGradient></defs>
-    </svg>
-    <div className="absolute flex flex-col items-center" aria-hidden="true">
-      <span className="text-3xl font-bold text-[#0C7A8D]" style={{ ...heading, lineHeight: 1 }}>{shown}</span>
-      <span className="mt-0.5 text-xs text-muted-foreground" style={mono}>/ {max} {unit}</span>
-      <span className="mt-1 text-xs font-medium text-[#12B5C9]">{Math.round(share * 100)}%</span>
-    </div>
-  </div>;
+  const stops = Array.from({ length: markers + 1 }, (_, i) => Math.round((max / markers) * i));
+  const carX = Math.min(Math.max(x, 14), W - 14);
+  return <svg viewBox={`0 0 ${W} 74`} className="block h-auto w-full" role="img" aria-label={`${shown} of ${max} ${unit}`}>
+    <rect x="0" y="4" width={W} height="38" rx="4" fill={ROAD.unpaved} />
+    <line x1="6" y1="23" x2={W - 6} y2="23" stroke="#fff" strokeWidth="3" strokeDasharray="12 10" />
+    {x > 0 && <rect x="0" y="4" width={x} height="38" rx="4" fill={ROAD.asphalt} />}
+    {x > 8 && <line x1="4" y1="23" x2={x - 4} y2="23" stroke={ROAD.yellow} strokeWidth="3" strokeDasharray="12 6" />}
+    <g transform={`translate(${carX} 23)`}>
+      <circle r="13" fill={ROAD.yellow} stroke={ROAD.asphalt} strokeWidth="2.5" />
+      <path d="M-6 2.5h12M-5 2.5l1.6-4.5h6.8l1.6 4.5M-3.5 5.5v-3M3.5 5.5v-3" stroke={ROAD.asphalt} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </g>
+    {stops.map((stop, i) => {
+      const cx = Math.min(Math.max((stop / Math.max(max, 1)) * W, 12), W - 12);
+      return <g key={i} transform={`translate(${cx} 0)`}><rect x="-12" y="50" width="24" height="18" rx="3" fill={ROAD.green} /><text y="63" textAnchor="middle" fontFamily="Overpass, sans-serif" fontWeight="800" fontSize="11" fill="#fff">{stop}</text></g>;
+    })}
+  </svg>;
+}
+
+/** A thin road for a smaller target, such as night hours. */
+export function MiniRoad({ value, max, label, colour = ROAD.night }: { value: number; max: number; label: string; colour?: string }) {
+  const W = 220, x = max > 0 ? Math.min(value / max, 1) * W : 0;
+  return <svg viewBox={`0 0 ${W} 14`} className="block h-3.5 w-full" role="img" aria-label={label} preserveAspectRatio="none">
+    <rect x="0" y="0" width={W} height="14" rx="3" fill={ROAD.unpaved} />
+    {x > 0 && <rect x="0" y="0" width={x} height="14" rx="3" fill={colour} />}
+    {x > 6 && <line x1="3" y1="7" x2={x - 3} y2="7" stroke={ROAD.yellow} strokeWidth="2" strokeDasharray="6 4" />}
+  </svg>;
 }
 
 export function ProgressBar({ label, value, max, colour, unit = "hrs" }: { label: string; value: number; max: number; colour: string; unit?: string }) {
@@ -93,17 +94,19 @@ export function RouteSketch({ geometry, roadPolyline, width = 96, height = 68, l
     path = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
     startPoint = xy[0]; endPoint = xy[xy.length - 1];
   }
-  return <div className="relative flex-shrink-0 overflow-hidden rounded-lg bg-[#E4EFF2]" style={{ width, height }} role="img" aria-label={label}>
+  return <div className="relative flex-shrink-0 overflow-hidden rounded-lg bg-[#E2EEE8]" style={{ width, height }} role="img" aria-label={label}>
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="absolute inset-0" aria-hidden="true">
       {[1, 2].map((i) => <line key={`h${i}`} x1="0" y1={(height / 3) * i} x2={width} y2={(height / 3) * i} stroke="rgba(0,0,0,0.06)" />)}
       {[1, 2].map((i) => <line key={`v${i}`} x1={(width / 3) * i} y1="0" x2={(width / 3) * i} y2={height} stroke="rgba(0,0,0,0.06)" />)}
-      {path && <path d={path} fill="none" stroke="#0C7A8D" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />}
-      {startPoint && <circle cx={startPoint[0]} cy={startPoint[1]} r="3.5" fill="#0C7A8D" />}
-      {endPoint && <circle cx={endPoint[0]} cy={endPoint[1]} r="3.5" fill="#12B5C9" />}
+      {path && <path d={path} fill="none" stroke="#0B6E4F" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />}
+      {startPoint && <circle cx={startPoint[0]} cy={startPoint[1]} r="3.5" fill="#0B6E4F" />}
+      {endPoint && <circle cx={endPoint[0]} cy={endPoint[1]} r="3.5" fill="#24346B" />}
     </svg>
   </div>;
 }
 
-export const primaryButton = "inline-flex flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-[#0C7A8D] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-[#0A6A7B] hover:shadow-md disabled:opacity-50";
+export const primaryButton = "inline-flex flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-[#0B6E4F] px-4 py-2 text-sm font-bold text-white transition-colors duration-150 hover:bg-[#08523B] disabled:opacity-50";
 export const dangerButton = "inline-flex flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-red-200 bg-card px-3 py-1.5 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:opacity-50";
 export const ghostButton = "inline-flex flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50";
+// The main action on a screen (Start drive timer): lane-line yellow on asphalt text.
+export const actionButton = "inline-flex flex-shrink-0 items-center justify-center gap-2.5 whitespace-nowrap rounded-xl bg-[#F4C430] px-5 py-3 text-base font-extrabold text-[#262A2E] transition-colors duration-150 hover:bg-[#E5B41F] disabled:opacity-50";

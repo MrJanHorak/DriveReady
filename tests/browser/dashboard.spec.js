@@ -35,8 +35,8 @@ test("dashboard shows hours, recent drives and coverage, and Log a drive saves s
     const dashboard = page.getByLabel("Practice dashboard");
     await page.getByRole("combobox", { name: "Learner" }).selectOption({ label: "Avery Example" });
     await expect(dashboard.getByRole("img", { name: "3 of 40 hrs" })).toBeVisible();
-    await expect(dashboard.getByText("37 hrs left")).toBeVisible();
-    await expect(dashboard.getByText("1/6 hrs")).toBeVisible();
+    await expect(dashboard.getByText("37 to go")).toBeVisible();
+    await expect(dashboard.getByRole("img", { name: "1 of 6 night hours" })).toBeVisible();
     const recent = dashboard.getByRole("table");
     await expect(recent.locator("tbody tr")).toHaveCount(2);
     await expect(recent.locator("tbody tr").first()).toContainText("Avery loop");

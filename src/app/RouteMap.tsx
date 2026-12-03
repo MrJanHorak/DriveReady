@@ -47,8 +47,8 @@ export default function RouteMap({ points, path, onAddPoint, interactive = false
     group.clearLayers();
     if (!points.length) return;
     const coordinates = (path ?? points).map((point) => [point.lat, point.lng] as L.LatLngTuple);
-    L.polyline(coordinates, { color: "#087e8f", weight: navigable ? 5 : 4, opacity: 0.9 }).addTo(group);
-    points.forEach((point, index) => L.circleMarker([point.lat, point.lng], { radius: navigable ? 5 : 4, color: "#fff", weight: 2, fillColor: index === 0 ? "#138f69" : index === points.length - 1 ? "#df8250" : "#087e8f", fillOpacity: 1 }).addTo(group));
+    L.polyline(coordinates, { color: "#0B6E4F", weight: navigable ? 5 : 4, opacity: 0.9 }).addTo(group);
+    points.forEach((point, index) => L.circleMarker([point.lat, point.lng], { radius: navigable ? 5 : 4, color: "#fff", weight: 2, fillColor: index === 0 ? "#138f69" : index === points.length - 1 ? "#df8250" : "#0B6E4F", fillOpacity: 1 }).addTo(group));
     if (!interactive) instance.fitBounds(L.latLngBounds(coordinates), { padding: browse ? [40, 40] : [20, 20], maxZoom: browse ? 16 : 15, animate: false });
     else if (points.length === 1) instance.setView(coordinates[0], Math.max(instance.getZoom(), 13), { animate: false });
   }, [points, path, visible, interactive, browse]);

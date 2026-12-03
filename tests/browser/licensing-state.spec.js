@@ -24,8 +24,8 @@ test("the licensing state sets the hours target, and other states show hours wit
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     const dashboard = page.getByLabel("Practice dashboard");
-    await expect(dashboard.getByText("1/6 hrs")).toBeVisible();
-    await expect(dashboard).toContainText("Georgia — Georgia DDS describes 40 hours including 6 at night");
+    await expect(dashboard.getByRole("img", { name: "1 of 6 night hours" })).toBeVisible();
+    await expect(dashboard).toContainText("Georgia DDS describes 40 supervised hours, 6 of them at night.");
 
     await nav(page, "People & access");
     const form = page.getByRole("form", { name: "Licensing state" });
@@ -36,8 +36,8 @@ test("the licensing state sets the hours target, and other states show hours wit
 
     await nav(page, "Dashboard");
     await expect(dashboard.getByRole("img", { name: "2 of 40 hrs" })).toBeVisible();
-    await expect(dashboard.getByText("1/10 hrs")).toBeVisible();
-    await expect(dashboard).toContainText("South Carolina — SCDMV describes 40 hours including 10 at night");
+    await expect(dashboard.getByRole("img", { name: "1 of 10 night hours" })).toBeVisible();
+    await expect(dashboard).toContainText("SCDMV describes 40 supervised hours, 10 of them at night.");
 
     await nav(page, "People & access");
     await form.getByLabel("State where Casey Example will be licensed").selectOption("OTHER");
@@ -46,7 +46,7 @@ test("the licensing state sets the hours target, and other states show hours wit
     await nav(page, "Dashboard");
     await expect(dashboard.getByLabel("Hours logged")).toContainText("Total2hrs");
     await expect(dashboard).toContainText("This learner’s state isn’t covered yet");
-    await expect(dashboard.getByText(/hrs left/)).toHaveCount(0);
+    await expect(dashboard.getByText(/to go/)).toHaveCount(0);
 
     await nav(page, "State Requirements");
     await page.getByRole("button", { name: "South Carolina" }).click();

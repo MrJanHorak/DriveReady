@@ -24,7 +24,7 @@ export default function Workspace({ page, onNavigate, onBusyChange, welcome = fa
   // On the welcome screen this is just the sign-in panel inside the page's own layout.
   if (welcome) return <div>{sharedAccessEnabled && <FirebaseAccount user={user} loading={authLoading} view="account" page="account" onNavigate={onNavigate} onBusyChange={setBusy} welcome />}</div>;
   return <main className="relative flex-1 overflow-auto p-4 pb-24 sm:p-6" style={{ display: page === "requirements" || page === "privacy" ? "none" : undefined }}><div className="mx-auto max-w-6xl space-y-5">
-    {busy && <p role="status" className="rounded-lg bg-[#E4EFF2] p-3 text-sm text-[#095969]">Saving… Please wait before switching sections or signing out.</p>}
+    {busy && <p role="status" className="rounded-lg bg-[#E2EEE8] p-3 text-sm text-[#08523B]">Saving… Please wait before switching sections or signing out.</p>}
     {!sharedAccessEnabled && <Card className="p-5" aria-label="Setup required">
       <h2 className="text-base font-bold">DriveReady isn’t connected to its shared service</h2>
       {sharedServiceMisconfigured
