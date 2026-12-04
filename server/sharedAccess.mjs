@@ -283,7 +283,9 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
   async function createRoute({ idToken, spaceId, operationId, name, start, destination, geometry: geometryInput, roadPolyline = "" }) {
     const caller = await identity(idToken);
     const validText = (value, max) => typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[\r\n\u2028\u2029]/.test(value);
-    if (typeof operationId !== "string" || !operationIdPattern.test(operationId) || !validText(name, 80) || !validText(start, 160) || !validText(destination, 160)) throw rejected("Invalid route details.");
+    // Start and destination are optional: loops and routes you can join anywhere have none.
+    const optionalText = (value, max) => typeof value === "string" && value.length <= max && !/[\r\n\u2028\u2029]/.test(value);
+    if (typeof operationId !== "string" || !operationIdPattern.test(operationId) || !validText(name, 80) || !optionalText(start, 160) || !optionalText(destination, 160)) throw rejected("Invalid route details.");
     const geometry = routeGeometry(geometryInput);
     if (typeof roadPolyline !== "string") throw rejected("Invalid route line.");
     if (roadPolyline) { if (!geometry) throw rejected("Invalid route line."); decodeRoutePolyline(roadPolyline); }

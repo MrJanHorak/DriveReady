@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { closeLoop, insertPoint, isLoop, movePoint, removePoint, routeEnds } from "./routeShape";
 import { confirmDialog } from "./ConfirmDialog";
 import type { DocumentSnapshot } from "firebase/firestore";
 import { readSharedRoutes, sharedAccessRequest } from "./sharedClient";
@@ -33,7 +34,10 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
   const [name, setName] = useState("");
   const [start, setStart] = useState("");
   const [destination, setDestination] = useState("");
-  const [points, setPoints] = useState<RoutePoint[]>([]);
+  const [points, setPointsState] = useState<RoutePoint[]>([]);
+  // The latest points, so quick clicks in a row each build on the one before.
+  const pointsRef = useRef<RoutePoint[]>([]);
+  const setPoints = (next: RoutePoint[] | ((existing: RoutePoint[]) => RoutePoint[])) => { pointsRef.current = typeof next === "function" ? next(pointsRef.current) : next; setPointsState(pointsRef.current); };
   const [roadPolyline, setRoadPolyline] = useState("");
   const [routing, setRouting] = useState(false);
   const [routingMessage, setRoutingMessage] = useState("");
@@ -115,25 +119,47 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
     routeRequestVersion.current += 1; routeRequest.current?.abort(); routeRequest.current = null;
     setRouting(false); setRoadPolyline(""); setRoutingMessage(announce && (roadPolyline || routing) ? "Points changed. Find roads again before saving." : ""); setPoints(update);
   }
-  async function findRoadRoute() {
-    if (blocked || pendingRef.current || routing || points.length < 2) return;
+  async function findRoadRoute(target: RoutePoint[] = pointsRef.current) {
+    if (blocked || pendingRef.current || target.length < 2) return;
     if (Date.now() - lastRouteRequest.current < 1000) { setRoutingMessage("Wait a moment before trying again."); return; }
     lastRouteRequest.current = Date.now();
     const version = ++routeRequestVersion.current, controller = new AbortController();
+    routeRequest.current?.abort();
     routeRequest.current = controller; setRouting(true); setRoadPolyline(""); setRoutingMessage("");
     try {
-      const result = await followRoads(points, controller.signal);
-      if (alive.current && version === routeRequestVersion.current) { setRoadPolyline(result.encoded); setRoutingMessage("Road route found. Review it, then save the route."); }
+      const result = await followRoads(target, controller.signal);
+      if (alive.current && version === routeRequestVersion.current) {
+        // Pins move onto the road the line follows.
+        if (result.snapped) setPoints(result.snapped);
+        setRoadPolyline(result.encoded); setRoutingMessage("Road route found. Drag a pin, or click the line to add one, to fine-tune it. Then save the route.");
+      }
     } catch (failure) {
       if (alive.current && version === routeRequestVersion.current && !controller.signal.aborted) setRoutingMessage(failure instanceof Error && failure.name !== "TypeError" && failure.message ? failure.message : "Could not reach the road routing service. Check your connection and try again.");
     } finally { if (alive.current && version === routeRequestVersion.current) { setRouting(false); routeRequest.current = null; } }
+  }
+  // Edits after roads were found keep following roads: the route is found again shortly
+  // after the last change (the routing service allows about one request a second).
+  const rerouteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (rerouteTimer.current) clearTimeout(rerouteTimer.current); }, []);
+  function editPoints(update: (existing: RoutePoint[]) => RoutePoint[]) {
+    if (blocked || pendingRef.current) return;
+    const current = pointsRef.current, next = update(current);
+    if (next === current || next.length > 50) return;
+    const following = !!roadPolyline || !!rerouteTimer.current;
+    if (rerouteTimer.current) { clearTimeout(rerouteTimer.current); rerouteTimer.current = null; }
+    changePoints(() => next, !following);
+    if (following && next.length >= 2) {
+      setRoutingMessage("Updating the road route…");
+      const wait = Math.max(0, 1000 - (Date.now() - lastRouteRequest.current)) + 400;
+      rerouteTimer.current = setTimeout(() => { rerouteTimer.current = null; void findRoadRoute(next); }, wait);
+    }
   }
   function submit(event: React.FormEvent) {
     event.preventDefault();
     if (blocked || routing || !selected || !canCreate) return;
     if (!pendingRef.current && (points.length < 2 || points.every((point) => point.lat === points[0].lat && point.lng === points[0].lng))) { setMessage("Choose at least two different points on the map."); return; }
     if (!pendingRef.current && !roadPolyline) { setMessage(""); void findRoadRoute(); return; }
-    const draft = pendingRef.current ?? { spaceId: selected, operationId: crypto.randomUUID(), name, start, destination, geometry: JSON.stringify(points), roadPolyline };
+    const draft = pendingRef.current ?? { spaceId: selected, operationId: crypto.randomUUID(), name, start: start.trim(), destination: isLoop(points) ? "" : destination.trim(), geometry: JSON.stringify(points), roadPolyline };
     pendingRef.current = draft; setPending(draft); setMessage(""); setDiscarding(false);
     void run(async () => {
       const result = await sharedAccessRequest(uid, "createRoute", draft);
@@ -211,11 +237,11 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
           return <li key={route.id}><details className={`group rounded-xl border transition-all duration-150 ${isActive ? "border-[#0B6E4F]/40 bg-[#F2F7F4] shadow-[inset_3px_0_0_#0B6E4F]" : "border-border hover:border-[#0B6E4F]/25 hover:bg-muted/40"}`} onToggle={(event) => { if (event.currentTarget.open) setActiveId(route.id); }}>
             <summary className="flex cursor-pointer list-none items-start gap-3 p-3 [&::-webkit-details-marker]:hidden" onClick={() => setActiveId(route.id)}>
               <RouteSketch geometry={route.geometry} roadPolyline={route.roadPolyline} width={72} height={52} label={`${route.name} route shape`} />
-              <span className="min-w-0 flex-1"><strong className="block break-words text-sm text-foreground" style={heading}>{route.name}</strong><span className="mt-0.5 block break-words text-xs text-muted-foreground">{route.start} → {route.destination}</span><span className="mt-1.5 flex flex-wrap gap-1"><span className="inline-block rounded-md border border-border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground" style={mono}>{route.roadPolyline ? "Follows roads" : Array.isArray(route.geometry) ? "Drawn points" : "No map"}</span><StatusBadge status={routeStatus(route)} />{route.publicRouteId && <span className="inline-flex items-center gap-1 rounded-md border border-[#0B6E4F]/20 bg-[#E2EEE8] px-1.5 py-0.5 text-[10px] font-semibold text-[#0B6E4F]" style={mono}><Globe2 size={10} aria-hidden="true" />Shared publicly</span>}</span></span>
+              <span className="min-w-0 flex-1"><strong className="block break-words text-sm text-foreground" style={heading}>{route.name}</strong><span className="mt-0.5 block break-words text-xs text-muted-foreground">{routeEnds(route)}</span><span className="mt-1.5 flex flex-wrap gap-1"><span className="inline-block rounded-md border border-border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground" style={mono}>{route.roadPolyline ? "Follows roads" : Array.isArray(route.geometry) ? "Drawn points" : "No map"}</span><StatusBadge status={routeStatus(route)} />{route.publicRouteId && <span className="inline-flex items-center gap-1 rounded-md border border-[#0B6E4F]/20 bg-[#E2EEE8] px-1.5 py-0.5 text-[10px] font-semibold text-[#0B6E4F]" style={mono}><Globe2 size={10} aria-hidden="true" />Shared publicly</span>}</span></span>
               <ChevronDown size={16} className="mt-1 flex-shrink-0 text-[#0B6E4F] transition-transform group-open:rotate-180" aria-hidden="true" />
             </summary>
             <div className="space-y-1.5 border-t border-border px-3 py-2.5 text-xs">
-              <p><strong>Start:</strong> {route.start}</p><p><strong>Destination:</strong> {route.destination}</p>
+              {route.start || route.destination ? <>{route.start && <p><strong>Start:</strong> {route.start}</p>}{route.destination && <p><strong>Destination:</strong> {route.destination}</p>}</> : <p>{routeEnds(route)}</p>}
               <p className="text-muted-foreground">{route.roadPolyline ? <>Suggested road route by <a className="underline" href="https://project-osrm.org/" target="_blank" rel="noopener noreferrer">OSRM</a>. Review before use; this is not turn-by-turn navigation.</> : Array.isArray(route.geometry) ? "Drawn route: lines connect the selected points; this is not turn-by-turn navigation." : "This older route has no map points."}</p>
               {routeStatus(route) === "proposed" && <p className="rounded-lg bg-amber-50 p-2 text-amber-900">{isManager ? "Suggested by the learner. Check it on the map, then approve it for practice or decline it." : isLearner ? "Waiting for the managing supervisor to approve it. It can be used for drives once approved." : "Suggested by the learner and waiting for the managing supervisor’s approval."}</p>}
               {routeStatus(route) === "declined" && <p className="rounded-lg bg-red-50 p-2 text-red-800">Not approved by the managing supervisor{route.declineReason ? `: “${route.declineReason}”` : "."}</p>}
@@ -252,10 +278,10 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
       </Card>
 
       <Card className="flex min-w-0 flex-col overflow-hidden" aria-label="Selected route">
-        <CardHeader divided title={previewing ? "Sharing preview" : activeRoute ? activeRoute.name : "Route map"} subtitle={previewing ? "Other families would see this whole line, start and end included." : activeRoute ? `${activeRoute.start} → ${activeRoute.destination}` : "Select a saved route to see it here"} action={previewing ? <Badge>Not shared yet</Badge> : activeRoute?.roadPolyline ? <Badge>Follows roads</Badge> : undefined} />
+        <CardHeader divided title={previewing ? "Sharing preview" : activeRoute ? activeRoute.name : "Route map"} subtitle={previewing ? "Other families would see this whole line, start and end included." : activeRoute ? routeEnds(activeRoute) : "Select a saved route to see it here"} action={previewing ? <Badge>Not shared yet</Badge> : activeRoute?.roadPolyline ? <Badge>Follows roads</Badge> : undefined} />
         <div className="relative flex-1 p-3">
           {activePage && activePoints ? <RouteMap browse points={activePoints} path={activePath} heightClass="h-72 lg:h-[460px]" label={`${activeRoute!.name} on the map`} /> : <div className="flex h-72 flex-col items-center justify-center gap-2 rounded-xl bg-[#E2EEE8] text-[#0B6E4F] lg:h-[460px]"><MapIcon size={28} aria-hidden="true" /><span className="text-xs">{activeRoute ? "This older route has no map points." : "No route selected"}</span></div>}
-          {activePoints && <div className="pointer-events-none absolute bottom-6 left-6 z-[500] rounded-xl border border-border bg-card/95 px-3 py-2 text-[11px] shadow-sm" style={mono}><span className="mr-3 inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#138f69]" />Start</span><span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#df8250]" />Destination</span></div>}
+          {activePoints && <div className="pointer-events-none absolute bottom-6 left-6 z-[500] rounded-xl border border-border bg-card/95 px-3 py-2 text-[11px] shadow-sm" style={mono}>{isLoop(activePoints) ? <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#0B6E4F]" />Loop start and end</span> : <><span className="mr-3 inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#0B6E4F]" />Start</span><span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border border-[#262A2E] bg-[#F4C430]" />End</span></>}</div>}
         </div>
       </Card>
     </div>
@@ -264,11 +290,15 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
       <CardHeader divided title={isLearner ? "Suggest a route" : "Create a route"} subtitle={isLearner ? "Your managing supervisor approves it before it can be used for a drive. Points follow roads before saving." : `Saved to ${space?.learnerName ?? "this learner"}’s space. Points follow roads before saving.`} />
       <form className="grid gap-5 p-5 lg:grid-cols-[1fr_320px]" onSubmit={submit}>
         <h5 className="sr-only">Create a route</h5>
-        <div className="min-w-0 space-y-3"><p className="text-sm text-muted-foreground">Click the map to add points in driving order. Use the mouse wheel or + / − to zoom.</p>{activePage && <RouteMap interactive points={points} path={roadPath} label="Route drawing map" onAddPoint={(point) => { if (!blocked && !pendingRef.current && points.length < 50) changePoints((existing) => [...existing, point]); }} />}<p className="text-xs text-muted-foreground">{roadPolyline ? "Suggested road route shown." : "Points connect in straight lines until roads are found."}</p><div className="flex flex-wrap items-center gap-2"><span className="mr-1 rounded-md bg-[#E2EEE8] px-2 py-1 text-xs font-semibold text-[#0B6E4F]" style={mono}>{points.length} / 50 points</span><button type="button" className={button} disabled={blocked || !!pending || !points.length} onClick={() => changePoints((existing) => existing.slice(0, -1))}>Undo point</button><button type="button" className={button} disabled={blocked || !!pending || !points.length} onClick={() => changePoints(() => [])}>Clear map</button><button type="button" className={`${button} border-[#0B6E4F]/40 font-semibold text-[#0B6E4F]`} disabled={blocked || !!pending || routing || points.length < 2} onClick={() => void findRoadRoute()}><Navigation size={13} className="mr-1 inline" aria-hidden="true" />{routing ? "Finding roads…" : "Follow roads"}</button></div><p className="text-xs text-muted-foreground">Finding roads or saving sends these points to the public OSRM demo. Use fictional places only. Review the result; it is not navigation.</p>{routingMessage && <p role="status" className={`rounded-lg px-3 py-2 text-sm ${roadPolyline ? "bg-[#E2EEE8] text-[#08523B]" : "bg-amber-50 text-amber-900"}`}>{routingMessage}</p>}<details className="text-sm"><summary className="cursor-pointer text-[#0B6E4F]">Enter coordinates instead</summary><div className="mt-2 flex flex-wrap items-end gap-2"><label>Latitude<input type="number" step="any" min="-85" max="85" className={`${field} mt-1.5`} value={latitude} disabled={blocked || !!pending} onChange={(event) => setLatitude(event.target.value)} /></label><label>Longitude<input type="number" step="any" min="-180" max="180" className={`${field} mt-1.5`} value={longitude} disabled={blocked || !!pending} onChange={(event) => setLongitude(event.target.value)} /></label><button type="button" className={button} disabled={blocked || !!pending || points.length >= 50} onClick={() => { const lat = Number(latitude), lng = Number(longitude); if (!latitude.trim() || !longitude.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -85 || lat > 85 || lng < -180 || lng > 180) { setMessage("Enter a valid latitude and longitude."); return; } changePoints((existing) => [...existing, { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) }]); setLatitude(""); setLongitude(""); setMessage(""); }}>Add point</button></div></details></div>
+        <div className="min-w-0 space-y-3"><p className="text-sm text-muted-foreground">Click the map to add points in driving order. Drag the map to move around; that never adds a point. Drag a pin to move it, click the line to add a point in between, or select a pin to remove it.</p>{activePage && <RouteMap interactive points={points} path={roadPath} label="Route drawing map" onAddPoint={(point) => editPoints((existing) => existing.length < 50 ? [...existing, point] : existing)} onInsertPoint={(point) => editPoints((existing) => existing.length < 50 ? insertPoint(existing, point) : existing)} onMovePoint={(index, point) => editPoints((existing) => movePoint(existing, index, point))} onRemovePoint={(index) => editPoints((existing) => removePoint(existing, index))} />}<p className="text-xs text-muted-foreground">{roadPolyline ? "Suggested road route shown." : "Points connect in straight lines until roads are found."}</p><div className="flex flex-wrap items-center gap-2"><span className="mr-1 rounded-md bg-[#E2EEE8] px-2 py-1 text-xs font-semibold text-[#0B6E4F]" style={mono}>{(isLoop(points) ? points.length - 1 : points.length)} / 50 points{isLoop(points) ? ", loop" : ""}</span><button type="button" className={button} disabled={blocked || !!pending || !points.length} onClick={() => editPoints((existing) => existing.slice(0, -1))}>Undo point</button><button type="button" className={button} disabled={blocked || !!pending || points.length < 3 || points.length >= 50 || isLoop(points)} onClick={() => editPoints(closeLoop)}>{isLoop(points) ? "Loop closed" : "Close the loop"}</button><button type="button" className={button} disabled={blocked || !!pending || !points.length} onClick={() => { if (rerouteTimer.current) { clearTimeout(rerouteTimer.current); rerouteTimer.current = null; } changePoints(() => []); }}>Clear map</button><button type="button" className={`${button} border-[#0B6E4F]/40 font-semibold text-[#0B6E4F]`} disabled={blocked || !!pending || routing || points.length < 2} onClick={() => void findRoadRoute()}><Navigation size={13} className="mr-1 inline" aria-hidden="true" />{routing ? "Finding roads…" : "Follow roads"}</button></div><p className="text-xs text-muted-foreground">Finding roads or saving sends these points to the public OSRM demo. Use fictional places only. Review the result; it is not navigation.</p>{routingMessage && <p role="status" className={`rounded-lg px-3 py-2 text-sm ${roadPolyline ? "bg-[#E2EEE8] text-[#08523B]" : "bg-amber-50 text-amber-900"}`}>{routingMessage}</p>}<details className="text-sm"><summary className="cursor-pointer text-[#0B6E4F]">Enter coordinates instead</summary><div className="mt-2 flex flex-wrap items-end gap-2"><label>Latitude<input type="number" step="any" min="-85" max="85" className={`${field} mt-1.5`} value={latitude} disabled={blocked || !!pending} onChange={(event) => setLatitude(event.target.value)} /></label><label>Longitude<input type="number" step="any" min="-180" max="180" className={`${field} mt-1.5`} value={longitude} disabled={blocked || !!pending} onChange={(event) => setLongitude(event.target.value)} /></label><button type="button" className={button} disabled={blocked || !!pending || points.length >= 50} onClick={() => { const lat = Number(latitude), lng = Number(longitude); if (!latitude.trim() || !longitude.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -85 || lat > 85 || lng < -180 || lng > 180) { setMessage("Enter a valid latitude and longitude."); return; } changePoints((existing) => [...existing, { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) }]); setLatitude(""); setLongitude(""); setMessage(""); }}>Add point</button></div></details></div>
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1.5 text-sm font-medium">Route name<input ref={nameInput} className={`${field}`} value={name} maxLength={80} required disabled={blocked || !!pending} onChange={(event) => setName(event.target.value)} /></label>
-          <label className="flex flex-col gap-1.5 text-sm font-medium">Start description<input className={`${field}`} value={start} maxLength={160} required disabled={blocked || !!pending} onChange={(event) => setStart(event.target.value)} /></label>
-          <label className="flex flex-col gap-1.5 text-sm font-medium">Destination description<input className={`${field}`} value={destination} maxLength={160} required disabled={blocked || !!pending} onChange={(event) => setDestination(event.target.value)} /></label>
+          <fieldset className="flex flex-col gap-3 rounded-xl border border-border p-3">
+            <legend className="px-1 text-sm font-medium">Start and end <span className="font-normal text-muted-foreground">(optional)</span></legend>
+            <p className="text-xs text-muted-foreground">Leave these blank for a loop or a route you can join anywhere.</p>
+            <label className="flex flex-col gap-1.5 text-sm font-medium">Start description<input className={`${field}`} value={start} maxLength={160} placeholder={isLoop(points) ? "Where the loop is easiest to join" : "A public place, e.g. the park entrance"} disabled={blocked || !!pending} onChange={(event) => setStart(event.target.value)} /></label>
+            {!isLoop(points) && <label className="flex flex-col gap-1.5 text-sm font-medium">Destination description<input className={`${field}`} value={destination} maxLength={160} disabled={blocked || !!pending} onChange={(event) => setDestination(event.target.value)} /></label>}
+          </fieldset>
           <ol className="space-y-1.5 rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
             <li className={points.length >= 2 ? "text-[#0B6E4F]" : ""}>{points.length >= 2 ? "✓" : "1."} Add at least two points</li>
             <li className={roadPolyline ? "text-[#0B6E4F]" : ""}>{roadPolyline ? "✓" : "2."} Follow roads and review the line</li>

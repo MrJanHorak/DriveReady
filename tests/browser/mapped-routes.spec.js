@@ -77,7 +77,7 @@ test("a new learner uses a drawn route before a drive can be logged", async ({ b
     await expect.poll(async () => Number(await drawing.getAttribute("data-zoom"))).toBeGreaterThan(initialZoom);
     await drawing.click({ position: { x: 150, y: 120 } });
     await drawing.click({ position: { x: 230, y: 160 } });
-    await drawing.click({ position: { x: 300, y: 200 } });
+    await drawing.click({ position: { x: 430, y: 270 } }); // clear of the pins and the line, which have their own actions
     await expect(page.getByText("3 / 50 points")).toBeVisible();
     await expect(drawing.locator("svg path").first()).toBeVisible();
     expect(routingRequests).toBe(0);
@@ -88,7 +88,7 @@ test("a new learner uses a drawn route before a drive can be logged", async ({ b
     releaseFirstRoute();
     await expect(page.getByText("Road route found.", { exact: false })).toHaveCount(0);
     await expect(page.getByText("Points changed.", { exact: false })).toBeVisible();
-    await drawing.click({ position: { x: 300, y: 200 } });
+    await drawing.click({ position: { x: 430, y: 270 } }); // clear of the pins and the line, which have their own actions
     await page.waitForTimeout(1050); // The public demo permits at most one routing request per second.
     await page.getByRole("button", { name: "Save shared route" }).click();
     await expect(page.getByText("Could not find a road route.", { exact: false })).toBeVisible();

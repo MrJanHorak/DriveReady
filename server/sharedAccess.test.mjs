@@ -854,3 +854,15 @@ test("invitation emails go only to the invited address, when asked, within the p
   const noEmail = await service.createInvitation({ idToken: manager.token, spaceId, recipientEmail: `plain-${suffix}@example.test`, role: "supervisor", sendEmail: "yes" });
   assert.equal(noEmail.emailed, "unavailable"); assert.match(noEmail.token, /^[A-Za-z0-9_-]{43}$/);
 });
+
+test("routes may leave out start and destination, and a loop may end where it starts", async () => {
+  const manager = await account(`manager-loop-${randomUUID()}`);
+  const { spaceId } = await service.createSpace({ idToken: manager.token, learnerName: "Loop learner" });
+  const loop = JSON.stringify([{ lat: 33.47, lng: -82.01 }, { lat: 33.48, lng: -82.02 }, { lat: 33.49, lng: -82.01 }, { lat: 33.47, lng: -82.01 }]);
+  const result = await service.createRoute({ idToken: manager.token, spaceId, operationId: randomUUID(), name: "Neighborhood loop", start: "", destination: "", geometry: loop, roadPolyline: testRoadPolyline });
+  assert.equal(result.created, true);
+  const saved = (await db.collection("spaces").doc(spaceId).collection("routes").doc(result.routeId).get()).data();
+  assert.equal(saved.start, ""); assert.equal(saved.destination, "");
+  assert.deepEqual(saved.geometry[0], saved.geometry[3]);
+  await assert.rejects(service.createRoute({ idToken: manager.token, spaceId, operationId: randomUUID(), name: "  ", start: "", destination: "", geometry: loop, roadPolyline: testRoadPolyline }), /Invalid route details/);
+});

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { routeEnds } from "./routeShape";
 import { ChevronRight, Clock, Map, Plus, Route as RouteIcon } from "lucide-react";
 import { readSharedDrives, readSharedRoutes } from "./sharedClient";
 import DriveTimer, { type TimerDraft } from "./DriveTimer";
@@ -149,7 +150,7 @@ export default function SharedDashboard({ uid, spaces, blocked, onNavigate, onLo
           <RouteSketch geometry={route.geometry} roadPolyline={route.roadPolyline} label={`${route.name} route shape`} />
           <div className="min-w-0 flex-1">
             <h3 className="text-sm font-semibold leading-snug text-foreground" style={heading}>{route.name}</h3>
-            <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-muted-foreground">{route.start} → {route.destination}</p>
+            <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-muted-foreground">{routeEnds(route)}</p>
             <p className="mt-2.5 inline-flex items-center gap-1 text-xs text-muted-foreground" style={mono}><RouteIcon size={11} aria-hidden="true" />{routeStatus(route) === "proposed" ? "Awaiting approval" : routeStatus(route) === "declined" ? "Not approved" : use ? `Driven ${use.count}× · last ${formatDate(use.last)}` : "Not driven yet"}</p>
           </div>
         </article>;
