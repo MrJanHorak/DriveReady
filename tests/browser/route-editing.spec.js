@@ -91,5 +91,39 @@ test("drawing a route: drags never add pins; pins move, insert and remove; a loo
     const saved = (await space.collection("routes").get()).docs[0].data();
     expect(saved.start).toBe(""); expect(saved.geometry.length).toBe(4);
     expect(saved.geometry[0]).toEqual(saved.geometry[3]);
+
+    // Edit the saved route: its pins load into the form and keep following roads.
+    await list.getByText("Neighborhood loop").click();
+    await list.getByRole("button", { name: "Edit route" }).click();
+    await expect(page.getByText("Edit “Neighborhood loop”")).toBeVisible();
+    await expect(count).toHaveText("3 / 50 points, loop");
+    await expect(page.getByLabel("Route name", { exact: true })).toHaveValue("Neighborhood loop");
+    const editedFrom = requests;
+    // Wait for the page to finish scrolling to the form before measuring the pins.
+    let last = null;
+    await expect.poll(async () => { const now = JSON.stringify(await map.boundingBox()); const still = now === last; last = now; return still; }, { intervals: [250] }).toBe(true);
+    const a = await page.getByTitle(/^Start and end of the loop/).boundingBox();
+    const b = await page.getByTitle(/^Point 2\./).boundingBox();
+    await page.mouse.click((a.x + a.width / 2 + b.x + b.width / 2) / 2, (a.y + a.height / 2 + b.y + b.height / 2) / 2);
+    await expect(count).toHaveText("4 / 50 points, loop");
+    await expect.poll(() => requests).toBeGreaterThan(editedFrom);
+    await expect(page.getByText("Road route found.", { exact: false })).toBeVisible();
+    await page.getByLabel("Route name", { exact: true }).fill("Neighborhood loop, around the closure");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Changes saved.")).toBeVisible();
+    await expect(list).toContainText("Neighborhood loop, around the closure");
+    await expect(page.getByRole("button", { name: "Save shared route" })).toBeVisible();
+    const edited = (await space.collection("routes").get()).docs;
+    expect(edited).toHaveLength(1);
+    expect(edited[0].data().revision).toBe(1); expect(edited[0].data().geometry.length).toBe(5);
+
+    // Cancelling an edit leaves the route as it was.
+    await list.getByText("Neighborhood loop, around the closure").click();
+    await list.getByRole("button", { name: "Edit route" }).click();
+    await page.getByLabel("Route name", { exact: true }).fill("Not saved");
+    await page.getByRole("button", { name: "Cancel editing" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Stop editing" }).click();
+    await expect(page.getByLabel("Route name", { exact: true })).toHaveValue("");
+    await expect(list).toContainText("Neighborhood loop, around the closure");
   } finally { await deleteApp(app); }
 });

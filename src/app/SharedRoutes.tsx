@@ -9,7 +9,7 @@ import { followRoads } from "./followRoads";
 import { routeStatus } from "./routeStatus";
 import { PracticeChoices } from "./PracticeChoices";
 import { PRACTICE_CONDITIONS, PRACTICE_SKILLS } from "./practiceData";
-import { ChevronDown, Globe2, Map as MapIcon, Navigation, Plus } from "lucide-react";
+import { ChevronDown, Globe2, Map as MapIcon, Navigation, Pencil, Plus } from "lucide-react";
 import { Badge, Card, CardHeader, RouteSketch, dangerButton, ghostButton, heading, mono, primaryButton } from "./design";
 
 function StatusBadge({ status }: { status: string }) {
@@ -19,8 +19,9 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 type Space = { id: string; learnerName: string; role: string };
-type Route = { id: string; name: string; start: string; destination: string; geometry?: RoutePoint[]; roadPolyline?: string; createdByUid?: string; status?: string; declineReason?: string; publicRouteId?: string };
-type Draft = { spaceId: string; operationId: string; name: string; start: string; destination: string; geometry: string; roadPolyline: string };
+type Route = { id: string; name: string; start: string; destination: string; geometry?: RoutePoint[]; roadPolyline?: string; createdByUid?: string; status?: string; declineReason?: string; publicRouteId?: string; revision?: number; sourcePublicRouteId?: string; sourceName?: string; basedOnName?: string };
+type Draft = { spaceId: string; operationId: string; name: string; start: string; destination: string; geometry: string; roadPolyline: string; routeId?: string; expectedRevision?: string; updatePublic?: "yes" | "no" };
+type Editing = { routeId: string; name: string; revision: number; publicRouteId?: string; communityName?: string };
 const field = "w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm font-normal outline-none transition-all focus:border-[#0B6E4F] focus:ring-2 focus:ring-[#0B6E4F]/15";
 const button = "rounded-lg border border-border bg-card px-3 py-2 text-sm disabled:opacity-50";
 
@@ -56,16 +57,20 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
   const nameInput = useRef<HTMLInputElement>(null);
   const createCard = useRef<HTMLDivElement>(null);
   const [activeId, setActiveId] = useState("");
+  // The saved route being changed in the drawing form, if any.
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [updatePublic, setUpdatePublic] = useState(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; generation.current += 1; routeRequestVersion.current += 1; routeRequest.current?.abort(); }; }, []);
   useEffect(() => { setSelected((current) => spaces.some((space) => space.id === current) ? current : (pendingRef.current ? "" : spaces.some((space) => space.id === spaceId) ? spaceId : spaces[0]?.id ?? "")); }, [spaces]); // eslint-disable-line react-hooks/exhaustive-deps
   // The learner chosen in the top bar (which asks before discarding an unfinished route).
   useEffect(() => {
     if (!spaceId || spaceId === selected || pendingRef.current || !spaces.some((item) => item.id === spaceId)) return;
-    generation.current += 1; setRoutes([]); setCursor(null); setActiveId(""); setSelected(spaceId); setMessage("");
+    generation.current += 1; setRoutes([]); setCursor(null); setActiveId(""); setSelected(spaceId); setMessage(""); if (editing) clearForm();
   }, [spaceId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!createRequest) return;
     if (pendingRef.current) { setMessage("Finish or discard the pending route save first."); return; }
+    if (editing) clearForm();
     const switchTo = () => { setSelected(createRequest.spaceId); onSelectSpace?.(createRequest.spaceId); nameInput.current?.focus(); };
     if (selected !== createRequest.spaceId && (name || start || destination || points.length)) {
       void confirmDialog({ title: "Move the unfinished route?", message: "It will move to the selected learner’s space.", confirmLabel: "Move route" }).then((ok) => { if (ok && alive.current) switchTo(); });
@@ -107,7 +112,7 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
     }
   }
   const space = spaces.find((item) => item.id === selected);
-  const routeDirty = !!(name || start || destination || points.length);
+  const routeDirty = !!(editing || name || start || destination || points.length);
   useEffect(() => { onGuard?.({ dirty: routeDirty, locked: !!pending }); }, [routeDirty, pending, onGuard]);
   const canCreate = space && ["manager", "supervisor", "learner"].includes(space.role);
   const isLearner = space?.role === "learner";
@@ -159,14 +164,38 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
     if (blocked || routing || !selected || !canCreate) return;
     if (!pendingRef.current && (points.length < 2 || points.every((point) => point.lat === points[0].lat && point.lng === points[0].lng))) { setMessage("Choose at least two different points on the map."); return; }
     if (!pendingRef.current && !roadPolyline) { setMessage(""); void findRoadRoute(); return; }
-    const draft = pendingRef.current ?? { spaceId: selected, operationId: crypto.randomUUID(), name, start: start.trim(), destination: isLoop(points) ? "" : destination.trim(), geometry: JSON.stringify(points), roadPolyline };
+    const draft: Draft = pendingRef.current ?? { spaceId: selected, operationId: crypto.randomUUID(), name, start: start.trim(), destination: isLoop(points) ? "" : destination.trim(), geometry: JSON.stringify(points), roadPolyline,
+      ...(editing ? { routeId: editing.routeId, expectedRevision: String(editing.revision), updatePublic: editing.publicRouteId && isManager && updatePublic ? "yes" : "no" } : {}) };
     pendingRef.current = draft; setPending(draft); setMessage(""); setDiscarding(false);
     void run(async () => {
-      const result = await sharedAccessRequest(uid, "createRoute", draft);
-      pendingRef.current = null; setPending(null); setName(""); setStart(""); setDestination(""); changePoints(() => [], false); setLatitude(""); setLongitude("");
+      const result = await sharedAccessRequest(uid, draft.routeId ? "editRoute" : "createRoute", draft);
+      pendingRef.current = null; setPending(null); clearForm(); setActiveId(draft.routeId ?? "");
       await refresh();
-      if (alive.current) { setMessage(result.status === "proposed" ? "Route sent for approval. The managing supervisor will review it before it can be used for a drive." : "Shared route saved."); if (result.status !== "proposed") onCreated(draft.spaceId, result.routeId); }
+      if (!alive.current) return;
+      if (draft.routeId) setMessage(result.status === "proposed" ? "Changes sent for approval. The managing supervisor will review the route before it can be used for a drive again." : result.publicUpdated ? "Changes saved. The community version is updated too." : "Changes saved.");
+      else { setMessage(result.status === "proposed" ? "Route sent for approval. The managing supervisor will review it before it can be used for a drive." : "Shared route saved."); if (result.status !== "proposed") onCreated(draft.spaceId, result.routeId); }
     });
+  }
+  function clearForm() {
+    if (rerouteTimer.current) { clearTimeout(rerouteTimer.current); rerouteTimer.current = null; }
+    setEditing(null); setUpdatePublic(true); setName(""); setStart(""); setDestination(""); changePoints(() => [], false); setLatitude(""); setLongitude("");
+  }
+  // Loads a saved route into the drawing form. It keeps following roads, so moving a
+  // pin finds the road route again.
+  async function startEdit(route: Route) {
+    if (blocked || pendingRef.current) return;
+    if (editing?.routeId !== route.id && (editing || name || start || destination || points.length) && !(await confirmDialog({ title: "Discard the unfinished route?", message: "The route in the drawing form hasn’t been saved. Editing this one replaces it.", confirmLabel: "Discard and edit" }))) return;
+    if (!alive.current) return;
+    clearForm();
+    setEditing({ routeId: route.id, name: route.name, revision: route.revision ?? 0, publicRouteId: route.publicRouteId, communityName: route.sourcePublicRouteId ? route.sourceName || route.name : undefined });
+    setName(route.name); setStart(route.start ?? ""); setDestination(route.destination ?? "");
+    changePoints(() => Array.isArray(route.geometry) ? route.geometry.map(({ lat, lng }) => ({ lat, lng })) : [], false);
+    setRoadPolyline(route.roadPolyline ?? ""); setRoutingMessage(""); setMessage(""); setActiveId(route.id);
+    createCard.current?.scrollIntoView({ behavior: "smooth", block: "start" }); nameInput.current?.focus({ preventScroll: true });
+  }
+  async function cancelEdit() {
+    if (blocked || pendingRef.current) return;
+    if (await confirmDialog({ title: "Stop editing?", message: `Changes to “${editing?.name}” won’t be saved.`, confirmLabel: "Stop editing" }) && alive.current) clearForm();
   }
   async function removeRoute(route: Route) {
     if (blocked || pending || !(await confirmDialog({ title: `Delete “${route.name}”?`, message: "Drives already logged on it keep their copy of the route. This can’t be undone.", confirmLabel: "Delete route", danger: true }))) return;
@@ -174,6 +203,7 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
     void run(async () => {
       await sharedAccessRequest(uid, "deleteRoute", { spaceId: selected, routeId: route.id });
       if (!alive.current) return;
+      if (editing?.routeId === route.id) clearForm();
       setActiveId("");
       await refresh();
       onDeleted?.();
@@ -222,7 +252,7 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
   return <section className="space-y-5 text-sm" aria-label="Shared routes">
     <h4 className="sr-only">Shared routes</h4>
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground" style={mono}>{routes.length}{cursor ? "+" : ""} {routes.length === 1 ? "route" : "routes"}</span>{canCreate && <button type="button" className={primaryButton} disabled={blocked || !!pending} onClick={() => { createCard.current?.scrollIntoView({ behavior: "smooth", block: "start" }); nameInput.current?.focus({ preventScroll: true }); }}><Plus size={15} aria-hidden="true" /> {isLearner ? "Suggest a route" : "New route"}</button>}</div>
+      <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground" style={mono}>{routes.length}{cursor ? "+" : ""} {routes.length === 1 ? "route" : "routes"}</span>{canCreate && <button type="button" className={primaryButton} disabled={blocked || !!pending} onClick={() => { if (editing) { void cancelEdit(); return; } createCard.current?.scrollIntoView({ behavior: "smooth", block: "start" }); nameInput.current?.focus({ preventScroll: true }); }}><Plus size={15} aria-hidden="true" /> {isLearner ? "Suggest a route" : "New route"}</button>}</div>
     </div>
 
     {isManager && awaiting.length > 0 && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>{awaiting.length === 1 ? "1 route is" : `${awaiting.length} routes are`} waiting for your approval.</strong> {space?.learnerName} suggested {awaiting.length === 1 ? "it" : "them"}; open {awaiting.length === 1 ? "it" : "each one"} below to approve or decline.</p>}
@@ -241,6 +271,8 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
               <ChevronDown size={16} className="mt-1 flex-shrink-0 text-[#0B6E4F] transition-transform group-open:rotate-180" aria-hidden="true" />
             </summary>
             <div className="space-y-1.5 border-t border-border px-3 py-2.5 text-xs">
+              {route.sourcePublicRouteId && <p className="text-[#08523B]">Saved from the community. Editing the line makes it your own version; the community route doesn’t change.</p>}
+              {route.basedOnName && <p className="text-[#08523B]">Your version of “{route.basedOnName}” from the community.</p>}
               {route.start || route.destination ? <>{route.start && <p><strong>Start:</strong> {route.start}</p>}{route.destination && <p><strong>Destination:</strong> {route.destination}</p>}</> : <p>{routeEnds(route)}</p>}
               <p className="text-muted-foreground">{route.roadPolyline ? <>Suggested road route by <a className="underline" href="https://project-osrm.org/" target="_blank" rel="noopener noreferrer">OSRM</a>. Review before use; this is not turn-by-turn navigation.</> : Array.isArray(route.geometry) ? "Drawn route: lines connect the selected points; this is not turn-by-turn navigation." : "This older route has no map points."}</p>
               {routeStatus(route) === "proposed" && <p className="rounded-lg bg-amber-50 p-2 text-amber-900">{isManager ? "Suggested by the learner. Check it on the map, then approve it for practice or decline it." : isLearner ? "Waiting for the managing supervisor to approve it. It can be used for drives once approved." : "Suggested by the learner and waiting for the managing supervisor’s approval."}</p>}
@@ -250,7 +282,7 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
                 {routeStatus(route) === "proposed" && <><label className="block font-medium">Reason if declining <span className="font-normal text-muted-foreground">(optional, the learner sees it)</span><input className={`${field} mt-1.5`} maxLength={300} value={reasons[route.id] ?? ""} disabled={blocked || !!pending} onChange={(event) => setReasons((current) => ({ ...current, [route.id]: event.target.value }))} /></label>
                 <button type="button" className={dangerButton} disabled={blocked || !!pending} onClick={() => reviewRoute(route, "decline")}>Decline route</button></>}
               </div>}
-              {isManager && routeStatus(route) === "approved" && route.roadPolyline && (route.publicRouteId
+              {isManager && routeStatus(route) === "approved" && route.roadPolyline && !route.sourcePublicRouteId && (route.publicRouteId
                 ? <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[#E2EEE8] p-2 text-[#08523B]"><Globe2 size={13} aria-hidden="true" /><span className="flex-1">Shared in the community library, without names or exact start and end points.</span><button type="button" className={ghostButton} disabled={blocked || !!pending} onClick={() => unpublish(route)}>Stop sharing</button></div>
                 : sharing?.routeId === route.id
                   ? <form className="space-y-3 rounded-xl border border-[#0B6E4F]/30 bg-[#F2F7F4] p-3" aria-label="Share with the community" onSubmit={(event) => { event.preventDefault(); publish(route); }}>
@@ -270,7 +302,7 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
                     <div className="flex flex-wrap gap-2"><button className={primaryButton} disabled={blocked || !!pending || !sharing.confirmed}><Globe2 size={14} aria-hidden="true" />Share publicly</button><button type="button" className={ghostButton} onClick={() => setSharing(null)}>Cancel</button></div>
                   </form>
                   : <button type="button" className={ghostButton} disabled={blocked || !!pending} onClick={() => { setActiveId(route.id); setSharing({ routeId: route.id, name: route.name, area: "", description: "", skills: [], conditions: [], confirmed: false }); }}><Globe2 size={13} aria-hidden="true" />Share with the community…</button>)}
-              {(space?.role === "manager" || route.createdByUid === uid) && <button type="button" className={`${dangerButton} mt-1`} disabled={blocked || !!pending} onClick={() => removeRoute(route)}>Delete route</button>}
+              {(space?.role === "manager" || route.createdByUid === uid) && <div className="flex flex-wrap gap-2 pt-1"><button type="button" className={ghostButton} disabled={blocked || !!pending || editing?.routeId === route.id} onClick={() => void startEdit(route)}><Pencil size={13} aria-hidden="true" />{editing?.routeId === route.id ? "Editing below" : "Edit route"}</button><button type="button" className={dangerButton} disabled={blocked || !!pending} onClick={() => removeRoute(route)}>Delete route</button></div>}
             </div>
           </details></li>;
         })}</ul>}
@@ -287,9 +319,9 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
     </div>
 
     {canCreate && <Card className="overflow-hidden" aria-label="Create a route"><div ref={createCard} className="scroll-mt-4" />
-      <CardHeader divided title={isLearner ? "Suggest a route" : "Create a route"} subtitle={isLearner ? "Your managing supervisor approves it before it can be used for a drive. Points follow roads before saving." : `Saved to ${space?.learnerName ?? "this learner"}’s space. Points follow roads before saving.`} />
+      <CardHeader divided title={editing ? `Edit “${editing.name}”` : isLearner ? "Suggest a route" : "Create a route"} subtitle={editing ? (isLearner ? "Your managing supervisor approves the changes before the route can be used for a drive again." : "Drag pins, add or remove points, then save the changes. Drives already logged keep the route as it was.") : isLearner ? "Your managing supervisor approves it before it can be used for a drive. Points follow roads before saving." : `Saved to ${space?.learnerName ?? "this learner"}’s space. Points follow roads before saving.`} />
       <form className="grid gap-5 p-5 lg:grid-cols-[1fr_320px]" onSubmit={submit}>
-        <h5 className="sr-only">Create a route</h5>
+        <h5 className="sr-only">{editing ? "Edit a route" : "Create a route"}</h5>
         <div className="min-w-0 space-y-3"><p className="text-sm text-muted-foreground">Click the map to add points in driving order. Drag the map to move around; that never adds a point. Drag a pin to move it, click the line to add a point in between, or select a pin to remove it.</p>{activePage && <RouteMap interactive points={points} path={roadPath} label="Route drawing map" onAddPoint={(point) => editPoints((existing) => existing.length < 50 ? [...existing, point] : existing)} onInsertPoint={(point) => editPoints((existing) => existing.length < 50 ? insertPoint(existing, point) : existing)} onMovePoint={(index, point) => editPoints((existing) => movePoint(existing, index, point))} onRemovePoint={(index) => editPoints((existing) => removePoint(existing, index))} />}<p className="text-xs text-muted-foreground">{roadPolyline ? "Suggested road route shown." : "Points connect in straight lines until roads are found."}</p><div className="flex flex-wrap items-center gap-2"><span className="mr-1 rounded-md bg-[#E2EEE8] px-2 py-1 text-xs font-semibold text-[#0B6E4F]" style={mono}>{(isLoop(points) ? points.length - 1 : points.length)} / 50 points{isLoop(points) ? ", loop" : ""}</span><button type="button" className={button} disabled={blocked || !!pending || !points.length} onClick={() => editPoints((existing) => existing.slice(0, -1))}>Undo point</button><button type="button" className={button} disabled={blocked || !!pending || points.length < 3 || points.length >= 50 || isLoop(points)} onClick={() => editPoints(closeLoop)}>{isLoop(points) ? "Loop closed" : "Close the loop"}</button><button type="button" className={button} disabled={blocked || !!pending || !points.length} onClick={() => { if (rerouteTimer.current) { clearTimeout(rerouteTimer.current); rerouteTimer.current = null; } changePoints(() => []); }}>Clear map</button><button type="button" className={`${button} border-[#0B6E4F]/40 font-semibold text-[#0B6E4F]`} disabled={blocked || !!pending || routing || points.length < 2} onClick={() => void findRoadRoute()}><Navigation size={13} className="mr-1 inline" aria-hidden="true" />{routing ? "Finding roads…" : "Follow roads"}</button></div><p className="text-xs text-muted-foreground">Finding roads or saving sends these points to the public OSRM demo. Use fictional places only. Review the result; it is not navigation.</p>{routingMessage && <p role="status" className={`rounded-lg px-3 py-2 text-sm ${roadPolyline ? "bg-[#E2EEE8] text-[#08523B]" : "bg-amber-50 text-amber-900"}`}>{routingMessage}</p>}<details className="text-sm"><summary className="cursor-pointer text-[#0B6E4F]">Enter coordinates instead</summary><div className="mt-2 flex flex-wrap items-end gap-2"><label>Latitude<input type="number" step="any" min="-85" max="85" className={`${field} mt-1.5`} value={latitude} disabled={blocked || !!pending} onChange={(event) => setLatitude(event.target.value)} /></label><label>Longitude<input type="number" step="any" min="-180" max="180" className={`${field} mt-1.5`} value={longitude} disabled={blocked || !!pending} onChange={(event) => setLongitude(event.target.value)} /></label><button type="button" className={button} disabled={blocked || !!pending || points.length >= 50} onClick={() => { const lat = Number(latitude), lng = Number(longitude); if (!latitude.trim() || !longitude.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -85 || lat > 85 || lng < -180 || lng > 180) { setMessage("Enter a valid latitude and longitude."); return; } changePoints((existing) => [...existing, { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) }]); setLatitude(""); setLongitude(""); setMessage(""); }}>Add point</button></div></details></div>
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1.5 text-sm font-medium">Route name<input ref={nameInput} className={`${field}`} value={name} maxLength={80} required disabled={blocked || !!pending} onChange={(event) => setName(event.target.value)} /></label>
@@ -299,12 +331,15 @@ export default function SharedRoutes({ uid, spaces, blocked, run, createRequest,
             <label className="flex flex-col gap-1.5 text-sm font-medium">Start description<input className={`${field}`} value={start} maxLength={160} placeholder={isLoop(points) ? "Where the loop is easiest to join" : "A public place, e.g. the park entrance"} disabled={blocked || !!pending} onChange={(event) => setStart(event.target.value)} /></label>
             {!isLoop(points) && <label className="flex flex-col gap-1.5 text-sm font-medium">Destination description<input className={`${field}`} value={destination} maxLength={160} disabled={blocked || !!pending} onChange={(event) => setDestination(event.target.value)} /></label>}
           </fieldset>
+          {editing?.communityName && <p className="rounded-xl border border-[#0B6E4F]/25 bg-[#F2F7F4] p-3 text-xs text-[#08523B]">This is your copy of “{editing.communityName}”. Changing the line makes it your own version, credited to the original. The community route doesn’t change.</p>}
+          {editing?.publicRouteId && isManager && <label className="flex items-start gap-2 rounded-xl border border-[#0B6E4F]/25 bg-[#F2F7F4] p-3 text-xs"><input type="checkbox" className="mt-0.5 accent-[#0B6E4F]" checked={updatePublic} disabled={blocked || !!pending} onChange={(event) => setUpdatePublic(event.target.checked)} /><span><strong className="block text-sm">Also update the community version</strong>If the line changes, families see the new line marked as updated. Its ratings and tips stay, and families who already saved it keep their copy. Check that it still doesn’t start, end or pass at a private place.</span></label>}
           <ol className="space-y-1.5 rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
             <li className={points.length >= 2 ? "text-[#0B6E4F]" : ""}>{points.length >= 2 ? "✓" : "1."} Add at least two points</li>
             <li className={roadPolyline ? "text-[#0B6E4F]" : ""}>{roadPolyline ? "✓" : "2."} Follow roads and review the line</li>
-            <li>3. {isLearner ? "Name it and send it for approval" : "Name it and save"}</li>
+            <li>3. {editing ? (isLearner ? "Send the changes for approval" : "Save the changes") : isLearner ? "Name it and send it for approval" : "Name it and save"}</li>
           </ol>
-          <button className={`${primaryButton} justify-center`} disabled={blocked || routing}>{pending ? "Retry same route save" : isLearner ? "Send for approval" : "Save shared route"}</button>
+          <button className={`${primaryButton} justify-center`} disabled={blocked || routing}>{pending ? "Retry same route save" : editing ? (isLearner ? "Send changes for approval" : "Save changes") : isLearner ? "Send for approval" : "Save shared route"}</button>
+          {editing && !pending && <button type="button" className={`${ghostButton} justify-center`} disabled={blocked} onClick={() => void cancelEdit()}>Cancel editing</button>}
           {message && <p role="status" className="text-sm">{message}</p>}
         </div>
       </form>

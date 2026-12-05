@@ -866,3 +866,63 @@ test("routes may leave out start and destination, and a loop may end where it st
   assert.deepEqual(saved.geometry[0], saved.geometry[3]);
   await assert.rejects(service.createRoute({ idToken: manager.token, spaceId, operationId: randomUUID(), name: "  ", start: "", destination: "", geometry: loop, roadPolyline: testRoadPolyline }), /Invalid route details/);
 });
+
+test("routes can be edited by the manager or their creator; community copies become the family's own version", async () => {
+  const { manager, supervisor, learner, outsider, spaceId, routeId } = await deletionFixture("edit");
+  const otherPoints = [{ lat: 33.47, lng: -82.01 }, { lat: 33.5, lng: -82.05 }, { lat: 33.52, lng: -82.03 }];
+  const otherLine = encodeRoutePolyline(otherPoints);
+  const thirdPoints = [{ lat: 33.46, lng: -82.0 }, { lat: 33.44, lng: -82.04 }];
+  const route = async (id = routeId, space = spaceId) => (await db.doc(`spaces/${space}/routes/${id}`).get()).data();
+  const edit = (person, changes = {}) => service.editRoute({ idToken: person.token, spaceId, routeId, operationId: randomUUID(), expectedRevision: "0", name: "Supervisor route", start: "Fictional start", destination: "Fictional end", geometry, roadPolyline: testRoadPolyline, ...changes });
+
+  for (const person of [outsider, learner]) await assert.rejects(edit(person), /Not authorized/);
+  await assert.rejects(edit(supervisor, { name: " " }), /Invalid route details/);
+  await assert.rejects(edit(supervisor, { roadPolyline: "" }), /Find a road route/);
+  const operationId = randomUUID();
+  const first = await edit(supervisor, { operationId, name: "Around the closure", geometry: JSON.stringify(otherPoints), roadPolyline: otherLine, start: "", destination: "" });
+  assert.deepEqual(first, { routeId, updated: true, status: "approved", publicUpdated: false });
+  assert.equal((await edit(supervisor, { operationId, name: "Around the closure", geometry: JSON.stringify(otherPoints), roadPolyline: otherLine, start: "", destination: "" })).updated, false, "a retry is harmless");
+  await assert.rejects(edit(manager, { name: "Stale" }), /changed on another device/);
+  let saved = await route();
+  assert.equal(saved.name, "Around the closure"); assert.equal(saved.revision, 1); assert.equal(saved.roadPolyline, otherLine); assert.equal(saved.start, "");
+  await edit(manager, { expectedRevision: "1", name: "Manager renamed", geometry: JSON.stringify(otherPoints), roadPolyline: otherLine });
+  assert.equal((await route()).name, "Manager renamed");
+
+  // A learner's edit goes back for approval.
+  const idea = randomUUID();
+  await service.createRoute({ idToken: learner.token, spaceId, operationId: idea, name: "Idea", start: "", destination: "", geometry, roadPolyline: testRoadPolyline });
+  await service.reviewRoute({ idToken: manager.token, spaceId, routeId: idea, decision: "decline", reason: "Too busy" });
+  await service.editRoute({ idToken: learner.token, spaceId, routeId: idea, operationId: randomUUID(), expectedRevision: "0", name: "Quieter idea", start: "", destination: "", geometry: JSON.stringify(otherPoints), roadPolyline: otherLine });
+  saved = await route(idea);
+  assert.equal(saved.status, "proposed"); assert.equal(saved.declineReason, undefined);
+
+  // The manager can update the community version; its ratings and tips stay.
+  const { publicRouteId } = await service.publishRoute({ idToken: manager.token, spaceId, routeId, name: "Closure loop", area: "Augusta", confirmPrivacy: "yes" });
+  await db.doc(`publicRoutes/${publicRouteId}`).update({ ratingCount: 2, starsTotal: 9 });
+  const publicLine = async () => (await db.doc(`publicRoutes/${publicRouteId}`).get()).data();
+  const before = await publicLine();
+  assert.equal((await edit(manager, { expectedRevision: "2", geometry, roadPolyline: testRoadPolyline, updatePublic: "no" })).publicUpdated, false);
+  assert.equal((await publicLine()).line, before.line, "not updated unless asked");
+  assert.equal((await edit(manager, { expectedRevision: "3", geometry: JSON.stringify(thirdPoints), roadPolyline: encodeRoutePolyline(thirdPoints), updatePublic: "yes" })).publicUpdated, true);
+  const after = await publicLine();
+  assert.notEqual(after.line, before.line); assert.ok(after.updatedAt); assert.equal(after.ratingCount, 2); assert.equal(after.name, "Closure loop");
+
+  // Another family's saved copy: blank start and end, can't be re-shared as is.
+  const other = await account(`edit-other-${randomUUID().slice(0, 8)}`);
+  const { spaceId: otherSpace } = await service.createSpace({ idToken: other.token, learnerName: "Other family learner" });
+  const copyId = randomUUID();
+  await service.savePublicRoute({ idToken: other.token, publicRouteId, spaceId: otherSpace, operationId: copyId });
+  let copy = await route(copyId, otherSpace);
+  assert.equal(copy.start, ""); assert.equal(copy.destination, ""); assert.equal(copy.sourceName, "Closure loop");
+  await assert.rejects(service.publishRoute({ idToken: other.token, spaceId: otherSpace, routeId: copyId, name: "Copy", area: "Augusta", confirmPrivacy: "yes" }), /already in the community library/);
+  const editCopy = (revision, changes) => service.editRoute({ idToken: other.token, spaceId: otherSpace, routeId: copyId, operationId: randomUUID(), expectedRevision: revision, name: copy.name, start: "", destination: "", geometry: JSON.stringify(copy.geometry), roadPolyline: copy.roadPolyline, updatePublic: "yes", ...changes });
+  await editCopy("0", { name: "Our name for it" });
+  assert.equal((await route(copyId, otherSpace)).sourcePublicRouteId, publicRouteId, "a rename keeps it linked to the original");
+  await editCopy("1", { geometry, roadPolyline: testRoadPolyline });
+  copy = await route(copyId, otherSpace);
+  assert.equal(copy.sourcePublicRouteId, undefined); assert.equal(copy.basedOnPublicRouteId, publicRouteId); assert.equal(copy.basedOnName, "Closure loop");
+  assert.equal((await publicLine()).line, after.line, "editing a copy never changes the original");
+  const { publicRouteId: version } = await service.publishRoute({ idToken: other.token, spaceId: otherSpace, routeId: copyId, name: "Closure loop, our way", area: "Augusta", confirmPrivacy: "yes" });
+  const shared = (await db.doc(`publicRoutes/${version}`).get()).data();
+  assert.equal(shared.basedOnPublicRouteId, publicRouteId); assert.equal(shared.basedOnName, "Closure loop"); assert.equal(shared.ratingCount, 0);
+});

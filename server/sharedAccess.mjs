@@ -308,6 +308,48 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       return { routeId: route.id, created: true, status };
     });
   }
+  // The manager may edit any route; a supervisor or learner the routes they created.
+  // A learner's edit goes back to the manager for approval. Changing the line of a
+  // route saved from the community makes it the family's own version, credited to
+  // the original; drives on it then stop counting toward the original. The manager
+  // can also update the community version of a route they shared; its ratings and
+  // tips stay. The operation ID makes a retry after a lost response harmless.
+  async function editRoute({ idToken, spaceId, routeId, operationId, expectedRevision, name, start, destination, geometry: geometryInput, roadPolyline, updatePublic = "no" }) {
+    const caller = await identity(idToken);
+    const oneLineText = (value, min, max) => typeof value === "string" && value.trim().length >= min && value.length <= max && !/[\r\n\u2028\u2029]/.test(value);
+    if (typeof operationId !== "string" || !operationIdPattern.test(operationId) || typeof expectedRevision !== "string" || !/^(0|[1-9]\d{0,15})$/.test(expectedRevision) ||
+      !oneLineText(name, 1, 80) || !oneLineText(start, 0, 160) || !oneLineText(destination, 0, 160) || !["yes", "no"].includes(updatePublic)) throw rejected("Invalid route details.");
+    const geometry = routeGeometry(geometryInput);
+    if (!geometry) throw rejected("Draw a route with at least two map points.");
+    if (typeof roadPolyline !== "string" || !roadPolyline) throw rejected("Find a road route before saving.");
+    decodeRoutePolyline(roadPolyline);
+    const { space, member } = refs(spaceId, caller.uid);
+    const route = space.collection("routes").doc(checkId(routeId));
+    return db.runTransaction(async (tx) => {
+      const [spaceSnap, actorSnap, routeSnap] = await tx.getAll(space, member, route);
+      const actor = actorSnap.data();
+      if (!spaceSnap.exists || spaceSnap.data().status !== "active" || !actorSnap.exists || actor.active !== true || !routeSnap.exists) throw unauthorized();
+      const data = routeSnap.data();
+      const isOwner = actor.role === "manager" && caller.uid === spaceSnap.data().managerUid;
+      if (!isOwner && !(["supervisor", "learner"].includes(actor.role) && data.createdByUid === caller.uid)) throw unauthorized();
+      if (data.lastEditOperationId === operationId) return { routeId: route.id, updated: false, status: data.status ?? "approved", publicUpdated: false };
+      const revision = data.revision ?? 0;
+      if (!Number.isSafeInteger(revision) || revision !== Number(expectedRevision)) throw rejected("Route changed on another device. Refresh before editing.");
+      if (data.unpublishing) throw rejected("Finish removing this public route before editing it.");
+      const lineChanged = JSON.stringify(data.geometry ?? null) !== JSON.stringify(geometry) || (data.roadPolyline ?? "") !== roadPolyline;
+      const sourceRef = data.sourcePublicRouteId && lineChanged ? db.collection("publicRoutes").doc(data.sourcePublicRouteId) : null;
+      const sharedRef = data.publicRouteId && updatePublic === "yes" && isOwner && lineChanged ? db.collection("publicRoutes").doc(data.publicRouteId) : null;
+      const [sourceSnap, sharedSnap] = await Promise.all([sourceRef && !data.sourceName ? tx.get(sourceRef) : null, sharedRef ? tx.get(sharedRef) : null]);
+      const status = actor.role === "learner" ? "proposed" : (data.status ?? "approved");
+      const update = { name: name.trim(), start: start.trim(), destination: destination.trim(), geometry, roadPolyline, status, revision: revision + 1, lastEditOperationId: operationId, lastEditedByUid: caller.uid, lastEditedAt: FieldValue.serverTimestamp() };
+      if (actor.role === "learner") update.declineReason = FieldValue.delete();
+      if (sourceRef) Object.assign(update, { basedOnPublicRouteId: data.sourcePublicRouteId, basedOnName: data.sourceName || (sourceSnap?.exists ? sourceSnap.data().name : data.name), sourcePublicRouteId: FieldValue.delete(), sourceName: FieldValue.delete() });
+      const publicUpdated = !!(sharedSnap?.exists && status === "approved");
+      if (publicUpdated) tx.update(sharedRef, { ...publicLine(roadPolyline), updatedAt: FieldValue.serverTimestamp() });
+      tx.update(route, update);
+      return { routeId: route.id, updated: true, status, publicUpdated };
+    });
+  }
   async function editDrive({ idToken, spaceId, driveId, operationId, expectedRevision, date, minutes, nightMinutes, notes, practicedSkills, practicedConditions }) {
     const caller = await identity(idToken);
     if (typeof operationId !== "string" || !operationIdPattern.test(operationId) || typeof expectedRevision !== "string" || !/^(0|[1-9]\d{0,15})$/.test(expectedRevision) || !Number.isSafeInteger(Number(expectedRevision)) || Number(expectedRevision) >= Number.MAX_SAFE_INTEGER || !validDate(date) ||
@@ -548,6 +590,14 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
   // A published route is copied to publicRoutes/{id} with no learner name, space,
   // member or start/destination text. The complete line is included.
   // publicRouteSources/{id} (server-only) remembers where it came from.
+  // The community copy of a route line: sampled, rounded, with its length and the
+  // bounding-box centre that lets families search for routes near them.
+  function publicLine(roadPolyline) {
+    const line = samplePoints(decodeRoutePolyline(roadPolyline).map(({ lat, lng }) => ({ lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5 })), 1000);
+    const center = lineCenter(line);
+    return { centerLat: center.lat, centerLng: center.lng, line: encodeRoutePolyline(line), lengthKm: Math.round(lineLengthM(line) / 100) / 10 };
+  }
+
   async function removePublic(publicRouteId) {
     await db.recursiveDelete(db.collection("publicRoutes").doc(publicRouteId));
     await db.collection("publicRouteSources").doc(publicRouteId).delete();
@@ -575,11 +625,10 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       }
       if (!routeApproved(data)) throw rejected("Only an approved route can be shared.");
       if (!data.roadPolyline) throw rejected("Only a route that follows roads can be shared.");
-      const line = samplePoints(decodeRoutePolyline(data.roadPolyline).map(({ lat, lng }) => ({ lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5 })), 1000);
+      if (data.sourcePublicRouteId) throw rejected("This route is already in the community library. Edit it to share your own version.");
       const publicRef = db.collection("publicRoutes").doc();
-      // The bounding-box centre lets families search for routes near them.
-      const center = lineCenter(line);
-      tx.create(publicRef, { centerLat: center.lat, centerLng: center.lng, name: name.trim(), description: description.trim(), area: area.trim(), practicedSkills: skills, practicedConditions: conditions, line: encodeRoutePolyline(line), lengthKm: Math.round(lineLengthM(line) / 100) / 10, reportCount: 0, saveCount: 0, practicedCount: 0, driveCount: 0, ratingCount: 0, starsTotal: 0, difficultyTotal: 0, tipReportCount: 0, publishedAt: FieldValue.serverTimestamp() });
+      const credit = data.basedOnPublicRouteId ? { basedOnPublicRouteId: data.basedOnPublicRouteId, basedOnName: data.basedOnName ?? "" } : {};
+      tx.create(publicRef, { ...publicLine(data.roadPolyline), ...credit, name: name.trim(), description: description.trim(), area: area.trim(), practicedSkills: skills, practicedConditions: conditions, reportCount: 0, saveCount: 0, practicedCount: 0, driveCount: 0, ratingCount: 0, starsTotal: 0, difficultyTotal: 0, tipReportCount: 0, publishedAt: FieldValue.serverTimestamp() });
       tx.create(db.collection("publicRouteSources").doc(publicRef.id), { spaceId: space.id, routeId: route.id, publishedByUid: caller.uid, publishedAt: FieldValue.serverTimestamp() });
       // The family's own route remembers the skills too, so its drive form can suggest them.
       tx.update(route, { publicRouteId: publicRef.id, suggestedSkills: skills, suggestedConditions: conditions });
@@ -643,7 +692,7 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       if (!publicSnap.exists) throw rejected("This public route is no longer available.");
       const item = publicSnap.data();
       const line = decodeRoutePolyline(item.line);
-      tx.create(route, { name: item.name, start: "Community route", destination: item.area, geometry: samplePoints(line, 50).map(({ lat, lng }) => ({ lat, lng })), roadPolyline: item.line, createdByUid: caller.uid, status: "approved", sourcePublicRouteId: publicRef.id, suggestedSkills: item.practicedSkills ?? [], suggestedConditions: item.practicedConditions ?? [], createdAt: FieldValue.serverTimestamp() });
+      tx.create(route, { name: item.name, start: "", destination: "", sourceName: item.name, geometry: samplePoints(line, 50).map(({ lat, lng }) => ({ lat, lng })), roadPolyline: item.line, createdByUid: caller.uid, status: "approved", sourcePublicRouteId: publicRef.id, suggestedSkills: item.practicedSkills ?? [], suggestedConditions: item.practicedConditions ?? [], createdAt: FieldValue.serverTimestamp() });
       if (!savedSnap.exists) { tx.create(savedBy, { since: FieldValue.serverTimestamp() }); tx.update(publicRef, { saveCount: FieldValue.increment(1) }); }
       return { routeId: route.id, created: true };
     });
@@ -863,5 +912,5 @@ export function createSharedAccessService({ db, auth, now = Date.now, isModerato
       return { reported: true };
     });
   }
-  return { createSpace, createInvitation, previewInvitation, acceptInvitation, cancelInvitation, listInvitations, cancelInvitationById, removeMember, createDrive, createRoute, editDrive, deleteDrive, deleteRoute, leaveSpace, deleteSpace, deleteAccount, reviewRoute, setReflection, setStartPlan, setSpaceState, publishRoute, unpublishRoute, reportPublicRoute, savePublicRoute, moderationStatus, listReportedRoutes, listRouteReportsPage, listReportedTipsPage, moderatePublicRoute, myRouteReview, rateRoute, setRouteTip, reportTip };
+  return { createSpace, createInvitation, previewInvitation, acceptInvitation, cancelInvitation, listInvitations, cancelInvitationById, removeMember, createDrive, createRoute, editRoute, editDrive, deleteDrive, deleteRoute, leaveSpace, deleteSpace, deleteAccount, reviewRoute, setReflection, setStartPlan, setSpaceState, publishRoute, unpublishRoute, reportPublicRoute, savePublicRoute, moderationStatus, listReportedRoutes, listRouteReportsPage, listReportedTipsPage, moderatePublicRoute, myRouteReview, rateRoute, setRouteTip, reportTip };
 }
